@@ -46,3 +46,8 @@ signal content.
 - The margin no longer depends on how strong the emitter is.
 - If a float64 or other higher-precision path is added later, the range can be
   widened under a new ADR; the tolerance values stay comparable.
+- The lower gated errors after this change come from redefining **which bins
+  are gated**, not from a change in the computation. The gate was derived and
+  re-applied on the **same** data, so this is not an independent validation;
+  it must be re-checked on data not used here (first new dataset in V0.3 or
+  later).

@@ -2,11 +2,21 @@
 
 High-performance urban RF sensing research engine.
 
-> **Status: V0.1 in progress.** Ingest → STFT/PSD → energy detection matches a
-> SciPy reference on synthetic IQ and on two RFUAV clips (YUNZHUO H16,
-> DAUTEL EVO NANO); a single thread runs at about 1.24× real time at 100 MS/s.
-> No field measurements.
-> Results: [docs/benchmarks/results/](docs/benchmarks/results/).
+> **Status: V0.1–V0.2 done, V0.3 (RF Delta gate) in progress.**
+> Ingest → STFT/PSD → energy detection matches a SciPy reference on synthetic
+> IQ and on two RFUAV clips. **Recorded-data real-time throughput verified**:
+> one thread processes 100 MS/s recordings at about 1.14–1.25× real time with
+> detection (input in page cache; varies between sessions). Sustained live
+> input, multi-stream operation, end-to-end I/O latency and long-run stability
+> are **not verified**.
+> Same STFT workload: about 1.4× faster than an untuned GNU Radio 3.10 flowgraph
+> (1 core vs. ~7; GNU Radio uses less memory), and about 2.7× faster with about
+> 1/44 of the memory than a replica of RFUAV's STFT processing.
+> **Drone detection accuracy, drone-vs-other discrimination and urban
+> false-positive rate are not verified**; detection results so far measure
+> energy detection and its robustness to added noise only.
+> Results: [docs/benchmarks/results/](docs/benchmarks/results/),
+> cycle reports: [docs/cycles/](docs/cycles/).
 
 ```bash
 cargo build --release

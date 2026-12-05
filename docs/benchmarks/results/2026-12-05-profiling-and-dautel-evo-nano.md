@@ -58,7 +58,8 @@ After the changes the FFT is about 27 % of samples and file read/copy about 11 %
 | pack1_10-11s | 100,000,000 | 195,311 | 0.00247 | 4.0e-05 | 0.067 | yes | 131,631 | 30 % |
 | pack1_11-12s | 100,000,000 | 195,311 | 0.00244 | 4.5e-05 | 0.050 | yes | 147,794 | 31 % |
 | pack1_12-13s | 3,073,542 | 6,002 | 0.00088 | 3.4e-05 | 0.008 | yes | 2,512 | 26 % |
-All 1,303,073,542 samples pass the CONTRACT gate. Detection precision and
+All 1,203,073,542 samples (12 × 100,000,000 + 3,073,542) pass the CONTRACT gate.
+(Corrected 2026-12-05: an earlier version said 1,303,073,542.) Detection precision and
 false-positive rate remain **unmeasured** (no labels, no background recordings).
 
 ### Finding: the correctness margin depends on signal dynamic range
