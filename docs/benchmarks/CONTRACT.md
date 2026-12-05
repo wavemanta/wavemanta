@@ -41,8 +41,11 @@ full-pipeline numbers.
 - The tolerance is stated in dB (absolute) per bin and as a summary statistic.
 - RFUAV tolerance (set 2026-12-05 after the first reference run on YUNZHUO H16,
   `docs/benchmarks/results/2026-12-05-rfuav-yunzhuo-h16.md`): the same gate as
-  synthetic fixtures. Observed worst case was 0.00053 dB gated max and
-  5.1e-5 dB p99, leaving about 19× margin on both.
+  synthetic fixtures. On YUNZHUO H16 the worst case was 0.00053 dB gated max
+  (19× margin); on DAUTEL EVO NANO it was 0.00581 dB (1.7× margin). The gated
+  error grows with the frame's signal dynamic range (float32 FFT rounding),
+  so the median-relative gate is under review
+  (`docs/benchmarks/results/2026-12-05-profiling-and-dautel-evo-nano.md`).
 - Provisional gate for synthetic fixtures (from the first reference runs,
   `docs/benchmarks/results/2026-12-05-synthetic-baseline.md`): max abs error
   ≤ 0.01 dB on bins within 20 dB of the frame median, and p99 abs error

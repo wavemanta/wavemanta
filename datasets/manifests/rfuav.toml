@@ -43,6 +43,25 @@ path = "DAUTEL EVO NANO.rar"
 size_bytes = 3365041319
 sha256 = "47935fca02b03e772e3f324fc468ba4614fb800791209c13654d24bcf5636d9e"
 role = "v0.1 기체 신호 클립"
+verified = "2026-12-05: sha256 일치, 다운로드 379초, 해제 118초"
+# 압축 안 내용(2026-12-05 확인). XML: USRPX310, 5.77 GHz, 100 MS/s, ReferenceSNRLevel 34, ScaleFactor 90.
+# 1초 파일 12개 + 마지막 0.03초 조각(3,073,542 샘플).
+contents = [
+  { path = "DAUTEL EVO NANO/pack1.xml", size_bytes = 538, sha256 = "42d0da5f93224bc24b4683b811d36f54b76ac41b8cf9c3737237396bb84449cb", serial = "00001" },
+  { path = "DAUTEL EVO NANO/pack1_0-1s.iq", size_bytes = 800000000, sha256 = "717a16c0aa6c664e0b5b3ac4278518f44ce3e3d3e3a51b4d475727c7d63f6810" },
+  { path = "DAUTEL EVO NANO/pack1_1-2s.iq", size_bytes = 800000000, sha256 = "98e099ac64dfd6c4be579824d8063b77e36ef5e60ad5268e6f201c52a208c556" },
+  { path = "DAUTEL EVO NANO/pack1_2-3s.iq", size_bytes = 800000000, sha256 = "7da52b481178550478deb9ed280d271def8a52a7d0cf407d9e8f2d5c6ab72b7e" },
+  { path = "DAUTEL EVO NANO/pack1_3-4s.iq", size_bytes = 800000000, sha256 = "79201836f92b378c428a636bec70db94ba889cf1a421a6f7bfd3e5ce2a2abacc" },
+  { path = "DAUTEL EVO NANO/pack1_4-5s.iq", size_bytes = 800000000, sha256 = "d1d4b0fa3d83f87cf61ea4849592a1f2cb365d0a09102ec1e7bd99447d925f36" },
+  { path = "DAUTEL EVO NANO/pack1_5-6s.iq", size_bytes = 800000000, sha256 = "f6de886a981c849ef65c23246929de5b0ea4a5cb5ea7bc99372beaa412c8a9bf" },
+  { path = "DAUTEL EVO NANO/pack1_6-7s.iq", size_bytes = 800000000, sha256 = "c64a6757c69667e21d04a1fbf62ae6a150646aa5be2e91c45e39d8e29371b9d4" },
+  { path = "DAUTEL EVO NANO/pack1_7-8s.iq", size_bytes = 800000000, sha256 = "6cd919036bdc0bb9d082f012ec04b0a97b3c395ec58ded736d303f83aab34145" },
+  { path = "DAUTEL EVO NANO/pack1_8-9s.iq", size_bytes = 800000000, sha256 = "2b19fd24ed030a1820f4a04d0341915b9e21d8103f0feb0c985dd067f35ce0df" },
+  { path = "DAUTEL EVO NANO/pack1_9-10s.iq", size_bytes = 800000000, sha256 = "b2a6e684532f70512c13a4d260ab09393651d9d0e7ca2453914bf61055dc58c3" },
+  { path = "DAUTEL EVO NANO/pack1_10-11s.iq", size_bytes = 800000000, sha256 = "4dee416df4dc0061eaa9cc68ea8f7a3c0213b0bdb22c981662fb2a48297f4465" },
+  { path = "DAUTEL EVO NANO/pack1_11-12s.iq", size_bytes = 800000000, sha256 = "000ac5c88609166c5087d4576be25cb718b471dcb5183e9a9ea611feddb89f47" },
+  { path = "DAUTEL EVO NANO/pack1_12-13s.iq", size_bytes = 24588336, sha256 = "82f33e171d4fe7ffc3f49164164337078b4b4352dac6a4b3111945125109bd01" },
+]
 
 [[files]]
 path = "DJI MINI4 PRO.rar"

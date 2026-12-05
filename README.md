@@ -3,8 +3,9 @@
 High-performance urban RF sensing research engine.
 
 > **Status: V0.1 in progress.** Ingest → STFT/PSD → energy detection matches a
-> SciPy reference on synthetic IQ and on one RFUAV clip (YUNZHUO H16); single
-> thread runs at 0.78× real time at 100 MS/s. No field measurements.
+> SciPy reference on synthetic IQ and on two RFUAV clips (YUNZHUO H16,
+> DAUTEL EVO NANO); a single thread runs at about 1.24× real time at 100 MS/s.
+> No field measurements.
 > Results: [docs/benchmarks/results/](docs/benchmarks/results/).
 
 ```bash
