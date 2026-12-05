@@ -45,12 +45,12 @@ def main() -> int:
     p.add_argument("--hop", type=int)
     p.add_argument("--rust-psd", required=True)
     p.add_argument("--tolerance-db", type=float, default=None,
-                   help="max abs error (dB) allowed on bins within --dynamic-range-db of the frame median")
+                   help="max abs error (dB) allowed on bins within --gate-below-mean-db of the frame mean power")
     p.add_argument("--tolerance-p99-db", type=float, default=None,
                    help="p99 abs error (dB) allowed over all compared bins")
-    p.add_argument("--dynamic-range-db", type=float, default=20.0,
-                   help="bins more than this far below the frame median are reported but not gated "
-                        "(float32 FFT rounding dominates deep spectral nulls)")
+    p.add_argument("--gate-below-mean-db", type=float, default=40.0,
+                   help="bins more than this far below the frame mean power are reported but not gated; "
+                        "float32 FFT rounding error scales with frame energy (ADR-0005)")
     a = p.parse_args()
     hop = a.hop or a.nfft // 2
 
@@ -75,7 +75,10 @@ def main() -> int:
     floor_db = 10.0 * np.log10(PSD_FLOOR)
     mask = (ref > floor_db + 1.0) & (got > floor_db + 1.0)
     err = np.abs(got.astype(np.float64) - ref)[mask]
-    in_range = (ref - np.median(ref, axis=1, keepdims=True)) >= -a.dynamic_range_db
+    # 게이트 범위: 프레임 평균 전력(선형 평균, Parseval 상 프레임 에너지에 비례) 대비 상대 전력(ADR-0005).
+    # float32 FFT 의 반올림 오차는 프레임 에너지에 비례하므로, 이 기준이면 오차 여유가 신호 세기와 무관하다.
+    mean_db = 10.0 * np.log10(np.mean(10.0 ** (ref / 10.0), axis=1, keepdims=True))
+    in_range = (ref - mean_db) >= -a.gate_below_mean_db
     err_g = np.abs(got.astype(np.float64) - ref)[mask & in_range]
     rec.update(
         {
@@ -83,7 +86,8 @@ def main() -> int:
             "abs_error_db_max": float(err.max()),
             "abs_error_db_mean": float(err.mean()),
             "abs_error_db_p99": float(np.percentile(err, 99)),
-            "gated_dynamic_range_db": a.dynamic_range_db,
+            "gate": "bins within gate_below_mean_db of frame mean power (ADR-0005)",
+            "gate_below_mean_db": a.gate_below_mean_db,
             "gated_bins": int(err_g.size),
             "gated_abs_error_db_max": float(err_g.max()),
             "tolerance_db": a.tolerance_db,

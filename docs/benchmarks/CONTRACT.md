@@ -39,19 +39,14 @@ full-pipeline numbers.
 - PSD conventions must match the reference exactly: density vs. spectrum,
   one-sided vs. two-sided, window power correction, FFT shift.
 - The tolerance is stated in dB (absolute) per bin and as a summary statistic.
-- RFUAV tolerance (set 2026-12-05 after the first reference run on YUNZHUO H16,
-  `docs/benchmarks/results/2026-12-05-rfuav-yunzhuo-h16.md`): the same gate as
-  synthetic fixtures. On YUNZHUO H16 the worst case was 0.00053 dB gated max
-  (19× margin); on DAUTEL EVO NANO it was 0.00581 dB (1.7× margin). The gated
-  error grows with the frame's signal dynamic range (float32 FFT rounding),
-  so the median-relative gate is under review
-  (`docs/benchmarks/results/2026-12-05-profiling-and-dautel-evo-nano.md`).
-- Provisional gate for synthetic fixtures (from the first reference runs,
-  `docs/benchmarks/results/2026-12-05-synthetic-baseline.md`): max abs error
-  ≤ 0.01 dB on bins within 20 dB of the frame median, and p99 abs error
-  ≤ 0.001 dB over all compared bins. Bins deeper than 20 dB below the median are
-  still reported; float32 FFT rounding dominates there (observed up to 0.12 dB
-  at 88 dB below the median).
+- History: the first gate (bins within 20 dB of the frame median) left only
+  1.7× margin on DAUTEL EVO NANO because float32 FFT error scales with frame
+  energy; it was replaced by ADR-0005.
+- Gate (ADR-0005): max abs error ≤ 0.01 dB on bins within 40 dB below the
+  frame mean power, and p99 abs error ≤ 0.001 dB over all compared bins.
+  Bins outside the gated range are still reported. Applies to synthetic
+  fixtures and RFUAV data. Re-run 2026-12-05 on 2 synthetic fixtures and 17
+  RFUAV files: gated max 0.00030–0.00165 dB, all pass.
 - Synthetic fixtures (tones, chirps, white noise at known power) are checked in
   CI without any downloaded data.
 

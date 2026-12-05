@@ -97,10 +97,8 @@ apply.
 
 ## Next
 
-- Correctness gate: decide between (a) gating relative to frame peak or total
-  energy, matching the float32 error model, (b) keeping the median-relative gate
-  and adding a float64-accumulating FFT path for reference-grade output, or
-  (c) keeping both as they are and recording margin per clip.
+- Correctness gate: **resolved by ADR-0005** (option (a), gate relative to
+  frame mean power). Under the new gate the worst DAUTEL file is 0.00137 dB.
 - Performance: FFT is now about 27 %; the remaining inlined loops (window,
   power, decode) are unprofiled at line level. Multi-threading has not been
   attempted.
