@@ -3,8 +3,10 @@
 //! 필드 이름은 HF 데이터셋 설명 기준(datasets/manifests/rfuav.toml):
 //! DeviceType, Drone, SerialNumber, DataType, ReferenceSNRLevel, CenterFrequency,
 //! SampleRate, IFBandwidth, ScaleFactor.
-//! 실제 파일을 아직 열어 보지 않았으므로 문서 구조(중첩 깊이)와 숫자 단위는 미확인이다.
-//! 그래서 태그 이름으로 문서 어디서든 찾고, 숫자는 적힌 값 그대로 보관한다.
+//! 2026-12-05 YUNZHUO H16 pack1/pack2.xml 로 확인: 루트 `SignalHoundIQFile`, 평평한 구조,
+//! CenterFrequency·SampleRate·IFBandwidth 는 Hz. 추가 필드 IQFileName·SampleCount 가 있다.
+//! SampleCount 는 원래 녹음(pack*.iq) 기준이며, 배포본은 1초 단위 파일로 쪼개져 있어 파일 크기와 다르다.
+//! ScaleFactor(80)의 의미는 미확인이다. 다른 클립의 구조가 다를 수 있어 태그 이름으로 찾는다.
 
 use serde::Serialize;
 use std::fmt;
@@ -16,13 +18,17 @@ pub struct ClipMeta {
     pub serial_number: Option<String>,
     pub data_type: Option<String>,
     pub reference_snr_level: Option<String>,
-    /// 파일에 적힌 값 그대로. 단위 미확인.
+    /// Hz.
     pub center_frequency: Option<f64>,
-    /// 파일에 적힌 값 그대로. 단위 미확인.
+    /// Hz.
     pub sample_rate: Option<f64>,
-    /// 파일에 적힌 값 그대로. 단위 미확인.
+    /// Hz.
     pub if_bandwidth: Option<f64>,
+    /// 의미 미확인.
     pub scale_factor: Option<f64>,
+    pub iq_file_name: Option<String>,
+    /// 원래 녹음 전체의 샘플 수(쪼개진 배포 파일 하나의 샘플 수가 아님).
+    pub sample_count: Option<f64>,
 }
 
 #[derive(Debug)]
@@ -85,6 +91,8 @@ impl ClipMeta {
             sample_rate: find_num(&doc, "SampleRate", "SampleRate")?,
             if_bandwidth: find_num(&doc, "IFBandwidth", "IFBandwidth")?,
             scale_factor: find_num(&doc, "ScaleFactor", "ScaleFactor")?,
+            iq_file_name: find_text(&doc, "IQFileName"),
+            sample_count: find_num(&doc, "SampleCount", "SampleCount")?,
         })
     }
 
@@ -119,28 +127,38 @@ impl ClipMeta {
 mod tests {
     use super::*;
 
-    // 실제 RFUAV 파일이 아니라 필드 이름만 맞춘 가상 예시다.
-    const SAMPLE: &str = r#"<?xml version="1.0"?>
-<Record>
-  <DeviceType>Controller</DeviceType>
-  <Drone>YUNZHUO H16</Drone>
-  <SerialNumber>0001</SerialNumber>
-  <DataType>float32</DataType>
-  <ReferenceSNRLevel>high</ReferenceSNRLevel>
-  <Params>
-    <CenterFrequency>2440000000</CenterFrequency>
+    // RFUAV YUNZHUO H16 pack1.xml 원문(2026-12-05 확인).
+    const SAMPLE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<SignalHoundIQFile Version="1.0">
+    <DeviceType>USRPX310</DeviceType>
+    <Drone>YUNZHUO H16</Drone>
+    <SerialNumber>00047</SerialNumber>
+    <DataType>Complex Float</DataType>
+    <ReferenceSNRLevel>22</ReferenceSNRLevel>
+    <CenterFrequency>2440000000.000</CenterFrequency>
     <SampleRate>100000000</SampleRate>
-    <IFBandwidth> 100e6 </IFBandwidth>
-    <ScaleFactor>1</ScaleFactor>
-  </Params>
-</Record>"#;
+    <IFBandwidth>100000000</IFBandwidth>
+    <ScaleFactor>80</ScaleFactor>
+    <IQFileName>pack1.iq</IQFileName>
+    <SampleCount>100000000</SampleCount>
+</SignalHoundIQFile>"#;
 
     #[test]
-    fn parses_nested_fields() {
+    fn nested_fields_are_found() {
+        let m = ClipMeta::parse("<R><P><SampleRate> 1e6 </SampleRate></P></R>").unwrap();
+        assert_eq!(m.sample_rate, Some(1e6));
+    }
+
+    #[test]
+    fn parses_rfuav_file() {
         let m = ClipMeta::parse(SAMPLE).unwrap();
         assert_eq!(m.drone.as_deref(), Some("YUNZHUO H16"));
+        assert_eq!(m.serial_number.as_deref(), Some("00047"));
+        assert_eq!(m.center_frequency, Some(2.44e9));
         assert_eq!(m.sample_rate, Some(100e6));
         assert_eq!(m.if_bandwidth, Some(100e6));
+        assert_eq!(m.sample_count, Some(100e6));
+        assert_eq!(m.iq_file_name.as_deref(), Some("pack1.iq"));
         m.validate().unwrap();
     }
 

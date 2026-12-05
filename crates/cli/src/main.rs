@@ -134,7 +134,7 @@ fn psd(a: PsdArgs) -> Res<()> {
     let fs = match (a.fs, meta.as_ref().and_then(|m| m.sample_rate)) {
         (Some(fs), _) => fs,
         (None, Some(fs)) => {
-            // 메타데이터의 단위는 실제 RFUAV 파일로 아직 확인하지 않았다. Hz 로 보이지 않으면 알린다.
+            // RFUAV 는 Hz 로 확인했다(meta.rs). 다른 출처가 MHz 등으로 적었을 경우를 대비해 알린다.
             if fs < 1e5 {
                 eprintln!(
                     "warning: metadata SampleRate={fs} looks too small for Hz; pass --fs to override"
