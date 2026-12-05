@@ -36,6 +36,9 @@ struct Args {
     group_bins: usize,
     #[arg(long, default_value_t = 10.0)]
     threshold_db: f32,
+    /// Skip detection: STFT/PSD (dB) only, for comparisons with engines that have no equivalent detector.
+    #[arg(long)]
+    no_detect: bool,
     /// Measured runs (one extra warm-up run is discarded).
     #[arg(long, default_value_t = 5)]
     runs: usize,
@@ -118,10 +121,12 @@ fn run_once(
         stft.push(&chunk, |i, frame| {
             // 최적화로 계산이 사라지지 않도록 결과를 싱크에 접는다.
             checksum += frame.db[frame.db.len() / 2] as f64;
-            det.process(i, frame.lin, |t| {
-                detections += 1;
-                checksum += t.power_db as f64;
-            });
+            if !a.no_detect {
+                det.process(i, frame.lin, |t| {
+                    detections += 1;
+                    checksum += t.power_db as f64;
+                });
+            }
         });
         lat.push(tc.elapsed().as_secs_f64() * 1e3);
     }
@@ -249,8 +254,8 @@ fn run(a: &Args) -> Result<(), Box<dyn std::error::Error>> {
         workload: serde_json::json!({
             "fs": cfg.fs, "nfft": cfg.nfft, "hop": cfg.hop, "window": "hann (periodic)",
             "scaling": "density, dB", "sides": "two-sided, fftshifted", "chunk_samples": a.chunk,
-            "detector": det_cfg,
-            "latency_boundary": "chunk read start -> detection done for all frames completed by that chunk",
+            "detector": if a.no_detect { serde_json::Value::Null } else { serde_json::to_value(det_cfg)? },
+            "latency_boundary": "chunk read start -> all frames completed by that chunk processed (PSD dB, plus detection unless --no-detect)",
         }),
         median_samples_per_s: median(runs.iter().map(|r| r.samples_per_s).collect()),
         median_real_time_factor: median(runs.iter().map(|r| r.real_time_factor).collect()),

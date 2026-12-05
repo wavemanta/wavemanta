@@ -48,6 +48,9 @@ def main() -> int:
                    help="max abs error (dB) allowed on bins within --gate-below-mean-db of the frame mean power")
     p.add_argument("--tolerance-p99-db", type=float, default=None,
                    help="p99 abs error (dB) allowed over all compared bins")
+    p.add_argument("--allow-missing-tail-frames", type=int, default=0,
+                   help="accept an implementation that emits up to N fewer trailing frames; "
+                        "compare the common prefix and report the deficit")
     p.add_argument("--gate-below-mean-db", type=float, default=40.0,
                    help="bins more than this far below the frame mean power are reported but not gated; "
                         "float32 FFT rounding error scales with frame energy (ADR-0005)")
@@ -67,10 +70,13 @@ def main() -> int:
         "nfft": a.nfft,
         "hop": hop,
     }
-    if ref.shape != got.shape:
+    deficit = ref.shape[0] - got.shape[0]
+    if got.shape[1:] != ref.shape[1:] or deficit < 0 or deficit > a.allow_missing_tail_frames:
         rec["error"] = "shape mismatch"
         print(json.dumps(rec))
         return 1
+    rec["missing_tail_frames"] = int(deficit)
+    ref = ref[: got.shape[0]]
     # 바닥값(PSD_FLOOR)에 걸린 bin 은 dB 오차가 의미 없으므로 양쪽 모두 바닥이 아닌 bin 만 비교한다.
     floor_db = 10.0 * np.log10(PSD_FLOOR)
     mask = (ref > floor_db + 1.0) & (got > floor_db + 1.0)
