@@ -52,7 +52,7 @@ impl<R: Read> IqReader<R> {
             return Ok(0);
         }
         out.reserve(whole / BYTES_PER_SAMPLE);
-        for s in self.bytes[..whole].chunks_exact(BYTES_PER_SAMPLE) {
+        for s in self.bytes[..whole].as_chunks::<BYTES_PER_SAMPLE>().0 {
             let i = f32::from_le_bytes([s[0], s[1], s[2], s[3]]);
             let q = f32::from_le_bytes([s[4], s[5], s[6], s[7]]);
             out.push(Complex32::new(i, q));

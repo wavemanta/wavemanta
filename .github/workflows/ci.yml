@@ -9,10 +9,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      # rust-toolchain.toml 과 같은 버전(벤치마크 기록의 컴파일러와 일치시킨다)
+      - uses: dtolnay/rust-toolchain@1.91.1
         with:
-          components: clippy
+          components: clippy, rustfmt
       - uses: astral-sh/setup-uv@v6
+      - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
       - run: cargo build --release --workspace
