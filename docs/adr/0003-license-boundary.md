@@ -1,12 +1,11 @@
 # ADR-0003: License boundary
 
-- Status: Accepted (project license itself: proposed, see below)
+- Status: Accepted
 - Date: 2026-12-04
 
 ## Decision
 
-- Project code is intended to be **Apache-2.0**. Final confirmation happens
-  before the first public release.
+- Project code is licensed under **Apache-2.0** (confirmed 2026-12-05).
 - Apache-2.0 code may be combined into a GPL-3.0 work, but a derivative that
   contains GPL code cannot be distributed under Apache-2.0 alone. Therefore
   GPL-3.0 and AGPL-3.0 projects are treated as **independent comparison

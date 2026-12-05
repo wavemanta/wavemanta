@@ -1,6 +1,6 @@
 # Responsible Use
 
-AEROPULSE is research software for civil airspace safety.
+WaveManta is research software for civil airspace safety.
 
 ## Intended use
 

@@ -1,6 +1,6 @@
-# AEROPULSE
+# WaveManta
 
-Performance-first, open-source research engine for urban airspace sensing.
+High-performance urban RF sensing research engine.
 
 > **Status: design stage.** No code, builds, measurements or field results yet.
 
@@ -15,4 +15,4 @@ Performance-first, open-source research engine for urban airspace sensing.
 | [docs/responsible-use.md](docs/responsible-use.md) | Intended use and limits |
 | [docs/cycle-report-template.md](docs/cycle-report-template.md) | Weekly cycle report format |
 
-License: Apache-2.0 (proposed, ADR-0003).
+License: [Apache-2.0](LICENSE) (ADR-0003).

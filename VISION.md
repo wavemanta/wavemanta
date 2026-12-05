@@ -1,4 +1,4 @@
-# AEROPULSE — Vision
+# WaveManta — Vision
 
 **A performance-first, open-source research engine for sensing small aircraft in
 dense urban airspace, evaluated only on public or authorized recordings.**
