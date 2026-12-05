@@ -1,0 +1,324 @@
+# NIST SEA-DATA (NASCTN CBRS SEA DATA) 데이터셋 매니페스트
+# 2026-12-05 NIST Public Data Repository API(메타데이터)와 공식 문서로 확인했다. 데이터 파일은 내려받지 않았다.
+# 평가 결과와 근거: docs/data/nist-sea-data.md (판정: conditional)
+# 원본 데이터는 저장소에 커밋하지 않는다. datasets/raw/ 아래에 받고 .gitignore 로 제외한다.
+# sha256 은 NIST PDR 레코드가 게시한 값이다. 아직 로컬에서 재계산하지 않았다(문서 PDF 2개 제외).
+
+[dataset]
+name = "NASCTN CBRS SEA DATA (SEA-DATA)"
+operator = "NIST Communications Technology Laboratory (NASCTN), with NTIA/ITS, NASA, MITRE"
+landing_page = "https://pages.nist.gov/SEA-DATA/"
+source = "https://data.nist.gov/od/id/mds2-4214"
+doi = "doi:10.18434/mds2-4214"
+base_url = "https://data.nist.gov/od/ds/mds2-4214/"   # 파일별 다운로드 URL = base_url + URL 인코딩한 경로
+metadata_api = "https://data.nist.gov/rmm/records/mds2-4214"   # 컴포넌트(파일) 목록은 https://data.nist.gov/od/id/mds2-4214 (약 43 MB JSON)
+manual = "https://doi.org/10.6028/NIST.TN.2359"
+license = "NIST open license (https://www.nist.gov/open/license)"
+license_note = "미국 연방 공무원 저작물은 미국 내 저작권 보호 대상이 아니다. 해외 저작권이 있을 수 있어 NIST 가 전 세계 무상 사용·수정·배포 권리를 부여한다. NIST 를 출처로 명시하고, 수정물에는 수정 사실과 날짜를 표시해야 한다. 데이터는 AS IS 로 제공된다."
+gated = false   # 랜딩 페이지: 제한 없이 내려받기 가능. 파일 URL 2개를 HEAD 로 확인(HTTP 200). BOX 사본만 이메일 요청이 필요하다.
+pdr_version = "1.0.0"
+pdr_record_modified = "2026-05-20"   # RMM 레코드의 modified 값. annotated/revised 는 2026-08-03
+total_file_count = 54138
+total_size_bytes = 1217997613389   # 약 1.22 TB. 공개 레코드 전체 합계(PSD 210 GB, PFP Aligned 771 GB, Raw Data 227 GB, Summaries 8.6 GB, Day Plots 1.1 GB)
+sample_format = "SigMF(.sigmf = tar, LZMA 압축 float16 배열 + JSON 메타). Raw Data/*.zip 안에 센서 1대·하루치. PSD, PFP Aligned, Summaries 는 CSV"
+band = "3530-3710 MHz (10 MHz 채널 18개, 중심 3535..3705 MHz)"
+time_range = "2024-07-15 ~ 2026-05-17 (공개 파일 기준, 센서마다 다름)"
+raw_iq = false   # 엣지에서 IQ 로 통계를 계산한 뒤 IQ 는 폐기한다. 공개되는 것은 파워 통계뿐이다.
+notes = [
+  "드론 대역(2.4/5.8 GHz ISM, 900 MHz, 1.2 GHz)을 포함하지 않는다. CBRS 3.5 GHz 한 대역뿐이다",
+  "원시 IQ 가 없어 V0.1 STFT 파이프라인을 쓸 수 없다. 센서가 계산한 PSD·시계열 파워·PFP·APD 통계만 있다",
+  "채널 재방문 약 90~100 s(설계값, 파일로 재확인하지 않음). 채널당 4 s 만 관측한다",
+  "이벤트 정답(라벨)이 없다. ESC 활성화 로그는 프로젝트가 확보하지 못했다고 테스트 계획서에 적혀 있다",
+  "센서 간 시간 동기는 보장되지 않는다(테스트 계획서: 비동기로 배치, NTP 는 선택 사항). 타임스탬프는 UTC, 절대 시각 정확도는 미확인",
+  "공개 센서 10개 스트림(8개 사이트). 표 1 의 Oceana, Pendleton 은 공개 파일에 없다(Tier 2 로 추정, 미확인)",
+]
+
+# 문서 (판정 근거). 로컬에서 sha256 일치를 확인했다.
+[[files]]
+path = "Data Manual.pdf"
+size_bytes = 14322314
+sha256 = "ec5521ee66bf4871fb5d793c169678c9882a6528097eff2436188bfbd7c38d39"
+role = "NIST TN 2359 데이터 매뉴얼 (nvlpubs.nist.gov 사본과 sha256 동일)"
+verified = "2026-12-05: nvlpubs.nist.gov 에서 받은 PDF 의 sha256 이 PDR 값과 일치"
+
+[[files]]
+path = "readme.pdf"
+size_bytes = 68829
+sha256 = "1f14af57f7148ed6df1c6f91882fb5c1c59f569adfabc022ea363cc17d6a2929"
+role = "Tier 2 초기 데이터 설명 (구버전 서술, 접근 방식 설명이 현재 랜딩 페이지와 다름)"
+verified = "2026-12-05: PDR 에서 받은 PDF 의 sha256 일치"
+
+# V0.3 첫 실험 후보 (제안). 창: 2025-03-01 ~ 2025-04-11 (UTC 42일, 토요일~금요일, 6주).
+# Midway 는 2025-03-01~2025-10-15 (229일) 연속 구간 안, HU 는 2025-02-21~2025-06-25 (125일) 연속 구간 안이다. 일 단위 파일은 42개 모두 존재한다.
+# 같은 날(날짜)의 UTC 시각 기준이다. 2025-03-09 에 미국 서머타임이 시작되므로 현지 시각 변환에 주의한다.
+# 하루 안의 결측(스윕 누락)은 파일을 열어 보기 전에는 알 수 없다(미확인).
+
+[[files]]
+path = "PSD/{date}_Midway_mean.csv"
+file_count = 42
+total_size_bytes = 532947049
+role = "H1 1차: Midway 평균 PSD (스윕당 18채널 x 125 bin)"
+contents = [
+  { path = "PSD/2025-03-01_Midway_mean.csv", size_bytes = 12848696, sha256 = "28b03bfdc3d9bf323ba538f618b88d2dda887116a64c1047fc955ff59caba45f" },
+  { path = "PSD/2025-03-02_Midway_mean.csv", size_bytes = 12817202, sha256 = "ee647530bb763d2151719061dc2b6e627ddf91a8a4d37871d89fea17c8f197b1" },
+  { path = "PSD/2025-03-03_Midway_mean.csv", size_bytes = 12800843, sha256 = "90c1a62eeef1ec4d10da6f1b26eed986282bad425de9f27d2db44a9557715919" },
+  { path = "PSD/2025-03-04_Midway_mean.csv", size_bytes = 12768939, sha256 = "0c0685978326c68abc28de6f527a8602f756c6c542cc3d6f855185294105b2cf" },
+  { path = "PSD/2025-03-05_Midway_mean.csv", size_bytes = 12706281, sha256 = "4204a60f053da4c3faadec6f6a8271fe33b359679160a2c4f9a941415eec2718" },
+  { path = "PSD/2025-03-06_Midway_mean.csv", size_bytes = 12704826, sha256 = "68efc3a77c7e4f78ae8238646657945f71a82770a2fdd1bf4dd10e16b9e93676" },
+  { path = "PSD/2025-03-07_Midway_mean.csv", size_bytes = 12703458, sha256 = "444768ddf2a6c2f2e8f7ff228d1bc959a66258ab646ae42364901035ffe9f6a1" },
+  { path = "PSD/2025-03-08_Midway_mean.csv", size_bytes = 12672565, sha256 = "a8496894b764a367ff432710f9f38843ecbcf86d81889163f7dcae1ff5411ca2" },
+  { path = "PSD/2025-03-09_Midway_mean.csv", size_bytes = 13195656, sha256 = "d3a6402c80fc070438a067d75dc463b8b48fce81e73c80d89e65bb6a822747eb" },
+  { path = "PSD/2025-03-10_Midway_mean.csv", size_bytes = 12641708, sha256 = "f9b28824e996e85cc21b3b00c8dbb6c6326df0be3bdba3c43b629f5db15dcff0" },
+  { path = "PSD/2025-03-11_Midway_mean.csv", size_bytes = 12610442, sha256 = "9b05dc5b7cd303b3e13df089756b6dc9f92ed432ec8e27f7898798bc3dc9d3af" },
+  { path = "PSD/2025-03-12_Midway_mean.csv", size_bytes = 12643100, sha256 = "7f1946e4afb781b312539c39939a9ac98f9505000306902df7c08d3d507fbbb7" },
+  { path = "PSD/2025-03-13_Midway_mean.csv", size_bytes = 12611075, sha256 = "5e3b4931d0982a75737e1d691489844b22f9aaa62f51a6a0c98a97467573567e" },
+  { path = "PSD/2025-03-14_Midway_mean.csv", size_bytes = 12594869, sha256 = "d13fb00fd267bda5b2412c0f175733af15c7e09f7fed8c271aadefdd53f3ae2b" },
+  { path = "PSD/2025-03-15_Midway_mean.csv", size_bytes = 12626963, sha256 = "a95bce7d825bc1d8aa553e5906e26a609e4a1799d1af3950b5a87528c9357d0b" },
+  { path = "PSD/2025-03-16_Midway_mean.csv", size_bytes = 12610541, sha256 = "ff3de55a30d0f18dc2bb541965b13113c87e8eb3c4773b3eb3af6bb7ed22baf9" },
+  { path = "PSD/2025-03-17_Midway_mean.csv", size_bytes = 12594900, sha256 = "d1d2cb03964881cda0abc85f43a7d8bca80ae39e60a869327c51e825539630c1" },
+  { path = "PSD/2025-03-18_Midway_mean.csv", size_bytes = 12595266, sha256 = "50221359cf23346f4093ad7ff1dd952760f84039bac87585ca05da000e8950b4" },
+  { path = "PSD/2025-03-19_Midway_mean.csv", size_bytes = 12579653, sha256 = "e390efe19d27c57687e579f0d6d7a04c68c640bb01166562edea36419fdf9700" },
+  { path = "PSD/2025-03-20_Midway_mean.csv", size_bytes = 12564220, sha256 = "c283664886b8cf9bbdd9369c67fceb327dd8729987b5bc4a5a2448c29ea194d8" },
+  { path = "PSD/2025-03-21_Midway_mean.csv", size_bytes = 12547818, sha256 = "1d5cd617d2bcbeb2c4fa87cf8096c0751115353aee52affd1a4847b78089800b" },
+  { path = "PSD/2025-03-22_Midway_mean.csv", size_bytes = 12564059, sha256 = "06bd2d0f83738fd7385cb121ab0944026cb99c6315c6b010e071d4c6e659d9c5" },
+  { path = "PSD/2025-03-23_Midway_mean.csv", size_bytes = 12549542, sha256 = "1b22306abd346218c1de245186b696eb08bd4d08cd3085a1589ea3addf7b09e3" },
+  { path = "PSD/2025-03-24_Midway_mean.csv", size_bytes = 12532108, sha256 = "464bc58a8a709575791bedddcd64d84b5e7bf6a54fa0f915c076e1bfca11e16f" },
+  { path = "PSD/2025-03-25_Midway_mean.csv", size_bytes = 12548624, sha256 = "e7c578c9351a168be87bf435c56db632526fb7354e803b6e2b92ccc392926045" },
+  { path = "PSD/2025-03-26_Midway_mean.csv", size_bytes = 12532790, sha256 = "f5645accb7908d721b67ec244630a57e119b7d24c9c2190d1daa7dae56ba91a8" },
+  { path = "PSD/2025-03-27_Midway_mean.csv", size_bytes = 12547358, sha256 = "840cc4e15638820c75f261cf19ae6d3635f7379aba83ee37e6666a19ab8a31f8" },
+  { path = "PSD/2025-03-28_Midway_mean.csv", size_bytes = 12483957, sha256 = "7f30562f3af5c38160b92ea5ec7f037c8e61bf7dca433e3d249fe4303a4b2b62" },
+  { path = "PSD/2025-03-29_Midway_mean.csv", size_bytes = 12516366, sha256 = "2df980188662a8215ecf4bbdc1917e6bbb5b4c91106454c524ea42ef0a11e55b" },
+  { path = "PSD/2025-03-30_Midway_mean.csv", size_bytes = 12863705, sha256 = "a63f0eaec6bc02e2fa39407e99342e16bc8d29f0f46fdf7697dfcb28f7fddb21" },
+  { path = "PSD/2025-03-31_Midway_mean.csv", size_bytes = 12990737, sha256 = "3ff7c4079b86d8470ceb9d8891b223cf7c38a0d1a67e2351a71d0607044fa315" },
+  { path = "PSD/2025-04-01_Midway_mean.csv", size_bytes = 12943830, sha256 = "84fac1bdbd8a94cc1e56e914c0e66cc7895c59fbee8a8a211bc54780ddf527af" },
+  { path = "PSD/2025-04-02_Midway_mean.csv", size_bytes = 12911244, sha256 = "eb8b6df03e86152214371bdc0edba549ce7ed51637ad68e7c705b354fc122e0d" },
+  { path = "PSD/2025-04-03_Midway_mean.csv", size_bytes = 12879444, sha256 = "7cfff5c180b4251c446526ab2f2c7a4dc2567602e640600322e22351614b630b" },
+  { path = "PSD/2025-04-04_Midway_mean.csv", size_bytes = 12768207, sha256 = "4862ac72a6cf2b5b15eead55cbeaddc546c1057b9f77a4aca6b463fedbac232f" },
+  { path = "PSD/2025-04-05_Midway_mean.csv", size_bytes = 12800050, sha256 = "7171594b234c8981e7a4de74965bf896091d8db6f0b1c1e084dbb5eb930fdae6" },
+  { path = "PSD/2025-04-06_Midway_mean.csv", size_bytes = 12753036, sha256 = "84603a36921673d1aedb1aca6506297f7f5a818097f62e99ae57e0eb5ab6e9a3" },
+  { path = "PSD/2025-04-07_Midway_mean.csv", size_bytes = 12721542, sha256 = "69a0ef468588922d0bb0a4a84d448eb377d7f0413ebb664d1c10887eb73ff819" },
+  { path = "PSD/2025-04-08_Midway_mean.csv", size_bytes = 12674204, sha256 = "b9f3d607563b38775c6266762eb360b5beb8cc28ff6d71ff1fa7cbaf441e52cc" },
+  { path = "PSD/2025-04-09_Midway_mean.csv", size_bytes = 12674937, sha256 = "6aefc317221b10db11cf853450b8eda5fb18046ee1bf81a9cee3b69f01fb7e29" },
+  { path = "PSD/2025-04-10_Midway_mean.csv", size_bytes = 12673413, sha256 = "d1715634453aeb368a81eef13f4a3147fdba63175dbbbebc71d9386f17dce1bb" },
+  { path = "PSD/2025-04-11_Midway_mean.csv", size_bytes = 12578875, sha256 = "894614757c3f8d9b059e3ef774f50215e6fda20333496ea49c8980c3d8fbddf8" },
+]
+
+[[files]]
+path = "PSD/{date}_Midway_max.csv"
+file_count = 42
+total_size_bytes = 547277202
+role = "H1 1차: Midway 최대 PSD"
+contents = [
+  { path = "PSD/2025-03-01_Midway_max.csv", size_bytes = 13215320, sha256 = "9b0f3dea857423cb056a558298f8aa3abda3f032f32b1e75725c06e2dbf04c75" },
+  { path = "PSD/2025-03-02_Midway_max.csv", size_bytes = 13186278, sha256 = "d0fe2860ddd3df243d20218527c2c235533e816527d45f2ffe6c9b2dd53d479e" },
+  { path = "PSD/2025-03-03_Midway_max.csv", size_bytes = 13169610, sha256 = "a7b4f1b55033a0bff0e08a5a975d636d0fde220b708b3c148f924f841b0408ab" },
+  { path = "PSD/2025-03-04_Midway_max.csv", size_bytes = 13137862, sha256 = "8405c720dba741b333a260e0e4af1d6d8984cd4b735bf96b182e475fa5cbbef6" },
+  { path = "PSD/2025-03-05_Midway_max.csv", size_bytes = 13064860, sha256 = "005c2489e075f6ce97ba56356861e7f90761aa2755298d19c2cb38c65317ba89" },
+  { path = "PSD/2025-03-06_Midway_max.csv", size_bytes = 13067587, sha256 = "e2958ce8473c9913c15b8e11e9d45e426ef8845bdc31d531414a248eedea197b" },
+  { path = "PSD/2025-03-07_Midway_max.csv", size_bytes = 13068468, sha256 = "3f36ae8847dd707f8dc54c2697db77601bc97e1e67778b51b0c6a29868938603" },
+  { path = "PSD/2025-03-08_Midway_max.csv", size_bytes = 13034510, sha256 = "b2946ffc5d17e761639a0dfa22a7c466f0f30504129e444f8fb912a6f29e8763" },
+  { path = "PSD/2025-03-09_Midway_max.csv", size_bytes = 13575678, sha256 = "dcf924bd779710f2436af0e96bbffdcccd917feb2a18a863e76c8720a5b47df3" },
+  { path = "PSD/2025-03-10_Midway_max.csv", size_bytes = 13019915, sha256 = "c3b81e97dec475b6523cc5cbaa25b4417df26cb86f1f0ea86195ae77c4964135" },
+  { path = "PSD/2025-03-11_Midway_max.csv", size_bytes = 12971148, sha256 = "fa7f32359a8d66803280261555ef54de2680bdc9c439913d0d520a5965181e7e" },
+  { path = "PSD/2025-03-12_Midway_max.csv", size_bytes = 12995283, sha256 = "a87e27cbf463163ee62246da60e505821d206a0d4465fcd94864c45e9f1e3a72" },
+  { path = "PSD/2025-03-13_Midway_max.csv", size_bytes = 12964025, sha256 = "8431eee268adfc725ade83fea5bf8f6d92bd6663d91269a1e92a49d436967c16" },
+  { path = "PSD/2025-03-14_Midway_max.csv", size_bytes = 12956034, sha256 = "9a3ac50311b95ee4a9d0963b921fd4655e32d86bb2932250fdeff02d3c1981bc" },
+  { path = "PSD/2025-03-15_Midway_max.csv", size_bytes = 12987083, sha256 = "0e6c5f4b0ba94017d1f6c39e05bd3b5b75b54b4ed52f48572514494a790e448d" },
+  { path = "PSD/2025-03-16_Midway_max.csv", size_bytes = 12970715, sha256 = "cb7edb568c8e5032de6d2999f6c1b14a8a90ae31bcebd233740e2794ae7c4d3e" },
+  { path = "PSD/2025-03-17_Midway_max.csv", size_bytes = 12955926, sha256 = "ddd8713121de9bdd87d9a7f5b44a31bc56382e84e987d5cbd377208423b6fd3a" },
+  { path = "PSD/2025-03-18_Midway_max.csv", size_bytes = 12950381, sha256 = "bff79e1346376c4289d0bce37da028ef9a54062fca02fba16b938400d0ad25a5" },
+  { path = "PSD/2025-03-19_Midway_max.csv", size_bytes = 12938249, sha256 = "77245a3c251331546b197a82c91b0f3b38caceecb24e40eae1a6d95d8d7ee5f3" },
+  { path = "PSD/2025-03-20_Midway_max.csv", size_bytes = 12924803, sha256 = "00f268b2ddd12041b3758e0e8734e1104d3450d1b733b250915b47adcf2180c8" },
+  { path = "PSD/2025-03-21_Midway_max.csv", size_bytes = 12899089, sha256 = "9feeca3079c397f0d98ab27a7e8d2732f307579ceaadee1bde4b1efb27a13e7e" },
+  { path = "PSD/2025-03-22_Midway_max.csv", size_bytes = 12909540, sha256 = "1ab0cafe510646099a200616d39073e915168ec4aaee77e8fc776a0995c2667c" },
+  { path = "PSD/2025-03-23_Midway_max.csv", size_bytes = 12897902, sha256 = "8eb19d2d919cbc2077fb1130da9f0502f68bf7962078593b1f19e3f0227d6e3f" },
+  { path = "PSD/2025-03-24_Midway_max.csv", size_bytes = 12878815, sha256 = "a0e7e50086eb9de055446977fce179e4d5346527b72a17f9562e93bd520c29b6" },
+  { path = "PSD/2025-03-25_Midway_max.csv", size_bytes = 12899756, sha256 = "392b421e4a5e9cf3640090d3e2d1ffcaaa3a203c4f7180fd44d8929594f5860c" },
+  { path = "PSD/2025-03-26_Midway_max.csv", size_bytes = 12884105, sha256 = "1dff8656d3d9e32b5dbe7895b47e3332b12c80e2ff42d8944ef0e5b51a3eafac" },
+  { path = "PSD/2025-03-27_Midway_max.csv", size_bytes = 12850791, sha256 = "172d22347a08ac83fd8691a71cc85441e3369b23917b59f0a1f82f2aee30aa29" },
+  { path = "PSD/2025-03-28_Midway_max.csv", size_bytes = 12769729, sha256 = "d94a2a898243ee317de0d5ee0ce802e73d7d7047b90e80d1c3e932983ba9de87" },
+  { path = "PSD/2025-03-29_Midway_max.csv", size_bytes = 12801940, sha256 = "1cdabb3c95fadd6ca01fa44512954add6b02024fd149ba3555c68d3aa4038c4a" },
+  { path = "PSD/2025-03-30_Midway_max.csv", size_bytes = 13156920, sha256 = "e6d459c78a2c6e2537faea308e48fc6fdad474198ee19116081caea6f69ef543" },
+  { path = "PSD/2025-03-31_Midway_max.csv", size_bytes = 13280333, sha256 = "1e97cf8cbd583c9e8a3d6d36957f74d88228189f5ebfce46cea1a6e7df83fda0" },
+  { path = "PSD/2025-04-01_Midway_max.csv", size_bytes = 13236574, sha256 = "8ad62c68c8f5b9ed047c6d7d11a0c073b489027b7de99ef4c9f2edd30a8f43a1" },
+  { path = "PSD/2025-04-02_Midway_max.csv", size_bytes = 13214958, sha256 = "221c1669982c906fb9bd98859127024ddeefa0ab80e2098b11225f4d465a90d4" },
+  { path = "PSD/2025-04-03_Midway_max.csv", size_bytes = 13180683, sha256 = "8286849bebcb7adf04aca52d7568312a340ed7af9ef43428c3dc8cec54e12fcf" },
+  { path = "PSD/2025-04-04_Midway_max.csv", size_bytes = 13064468, sha256 = "99271d58270dfd6db0a43851a32a4bdbb4da0a12ed9878824d5a1194cf99be76" },
+  { path = "PSD/2025-04-05_Midway_max.csv", size_bytes = 13102020, sha256 = "50ede69ffc05f74c06b18c4a481ebbf1966aa78ad46277fce90e69c86b9dc858" },
+  { path = "PSD/2025-04-06_Midway_max.csv", size_bytes = 13081079, sha256 = "699d0f306c96aca6f46197283957c3dd8fbbe63f94fd4ff2aa4e8f0e7bb9a83a" },
+  { path = "PSD/2025-04-07_Midway_max.csv", size_bytes = 13061148, sha256 = "dd6d757091193a9fe02fd2b21b137faf03804a5cf1d259efb85aed7a88e75390" },
+  { path = "PSD/2025-04-08_Midway_max.csv", size_bytes = 13003980, sha256 = "647305c916ef0f766cab8b20f18da27040272aa49354174d7c33c63c747aa29a" },
+  { path = "PSD/2025-04-09_Midway_max.csv", size_bytes = 13021604, sha256 = "a3b3cc1fbfa829cecb0ded0fad31738ffca42af3fda40b77d0bf9e3343348767" },
+  { path = "PSD/2025-04-10_Midway_max.csv", size_bytes = 13001698, sha256 = "b4d6fe11aec1e0d3baa0835084fa76e3e0d6fee227351aa6811ddb74ab7ea76b" },
+  { path = "PSD/2025-04-11_Midway_max.csv", size_bytes = 12926335, sha256 = "c62b152426a652a93727f9bc83124172bbd83bc4ab89d1bdc18141334abc6d41" },
+]
+
+[[files]]
+path = "PSD/{date}_HU_mean.csv"
+file_count = 42
+total_size_bytes = 537840840
+role = "H1 반복 사이트: HU 평균 PSD (동부, 다른 환경)"
+contents = [
+  { path = "PSD/2025-03-01_HU_mean.csv", size_bytes = 13162793, sha256 = "d63ed7c9797f4f5d8cb95515f38b77e9b2a0fb89738253b6b53e0950cbeee207" },
+  { path = "PSD/2025-03-02_HU_mean.csv", size_bytes = 13129576, sha256 = "349dbfb8283012ecb8a2232675a7d52bb451f781b471e4f68a280263b7108983" },
+  { path = "PSD/2025-03-03_HU_mean.csv", size_bytes = 13115784, sha256 = "c10d39766dd6bf8f9b6317f7c816feb2b974e496e5e72d985b582cde930b7e92" },
+  { path = "PSD/2025-03-04_HU_mean.csv", size_bytes = 9363763, sha256 = "adafe8fb8143e1ee5c4ce149f8bd34d1b1b4a4cc06ec1c561ede269981a56c1c" },
+  { path = "PSD/2025-03-05_HU_mean.csv", size_bytes = 13054640, sha256 = "1822d0b91f9d93a1dbccf5285534d59465657f7c6b4bbe98c794879994662091" },
+  { path = "PSD/2025-03-06_HU_mean.csv", size_bytes = 13020991, sha256 = "f580f52e292848091f4e8cd4646081910d8b07748419caa150e4d37f455e1049" },
+  { path = "PSD/2025-03-07_HU_mean.csv", size_bytes = 13019934, sha256 = "186fb55bcbfff41dfec8d8066a1a8e72d56160ee505ed39d16a4f7f193e16900" },
+  { path = "PSD/2025-03-08_HU_mean.csv", size_bytes = 13003069, sha256 = "0ce051d9986c0b50e6f35ee200104ff0da771dbf2158025410556a072226f055" },
+  { path = "PSD/2025-03-09_HU_mean.csv", size_bytes = 12971263, sha256 = "9daa81f145e684c8316b3a722e2fa57722fa069fecdd2aeb28bb2a31aa25798e" },
+  { path = "PSD/2025-03-10_HU_mean.csv", size_bytes = 12956375, sha256 = "e21e8a2e79997699264b54743b19148f6241883ac3862586270e02f7e19e2f97" },
+  { path = "PSD/2025-03-11_HU_mean.csv", size_bytes = 12924357, sha256 = "88056c8f116f4cb2648849e96433808049490d19ed856930860815337393baee" },
+  { path = "PSD/2025-03-12_HU_mean.csv", size_bytes = 12924179, sha256 = "4fbdb98650d38d7445a7e9ccaac43278a0d6b7db9f6cadde55eb99f9a27bed14" },
+  { path = "PSD/2025-03-13_HU_mean.csv", size_bytes = 12892230, sha256 = "06bfc972881fe70fe0343983252acdd31feea137f82d09e8593ad01b548e5817" },
+  { path = "PSD/2025-03-14_HU_mean.csv", size_bytes = 12924222, sha256 = "0fbfac0a6fee3be66162a5ad64bde7f9c6c036643b8d748ee34c1a1f87535fb9" },
+  { path = "PSD/2025-03-15_HU_mean.csv", size_bytes = 12907843, sha256 = "8c59746035024d15a4b196a1a9d5d6f2c1e13fd803df5a42959770549c134bcf" },
+  { path = "PSD/2025-03-16_HU_mean.csv", size_bytes = 12910319, sha256 = "8df633f5fbd18573d8ca06c560095bf6e57be53f9880f1cfbaf73d847e15b6fd" },
+  { path = "PSD/2025-03-17_HU_mean.csv", size_bytes = 12879765, sha256 = "bf24cfe905441db0ff19ea9e20bf6b2cbfb988a697f02116dc1e4dfcfcfce4c8" },
+  { path = "PSD/2025-03-18_HU_mean.csv", size_bytes = 12893900, sha256 = "585464c5f82ecb72bc88395094c94eaabb1178da9294cbe1cdba49b4ba4d9efc" },
+  { path = "PSD/2025-03-19_HU_mean.csv", size_bytes = 12881153, sha256 = "f654d0f6924a87397c47b887c704af53bec3e76923e331b37346f0861695abe2" },
+  { path = "PSD/2025-03-20_HU_mean.csv", size_bytes = 12847165, sha256 = "bf73769dbcaee7b6e5ed4852d015ce39348873e2362fc49d5c48a98afb6356b8" },
+  { path = "PSD/2025-03-21_HU_mean.csv", size_bytes = 12878971, sha256 = "caaeaf36d2ef47a9607805943b9bfc1ab1ede6fbf0bc3aee980296a5e73a6e29" },
+  { path = "PSD/2025-03-22_HU_mean.csv", size_bytes = 12847312, sha256 = "145bbba1e133c984883fff34ad77fd1fb0f9c16a292e35aeaac73753ad52e0d6" },
+  { path = "PSD/2025-03-23_HU_mean.csv", size_bytes = 12862970, sha256 = "f1df5e11234973334406045e8eaf399268ff48b106eb7c07d6f72c1ea37d8f14" },
+  { path = "PSD/2025-03-24_HU_mean.csv", size_bytes = 12831337, sha256 = "4fe47103351e884a0bb0fec9bc828af233d908a48fdc6bb285515f5668ad0590" },
+  { path = "PSD/2025-03-25_HU_mean.csv", size_bytes = 12817939, sha256 = "60fad121e934c37f902ddd35f75ba7f10108dc76373a1029099603e4446693d2" },
+  { path = "PSD/2025-03-26_HU_mean.csv", size_bytes = 12832041, sha256 = "85ab590693396346fc2dd1befbb88a22463e09c3bc44a90a4aa9a3ebddeb198f" },
+  { path = "PSD/2025-03-27_HU_mean.csv", size_bytes = 12816076, sha256 = "2d55cb0087566eb95067cf7d308aff45b15bc996c416a0e788bb17db05a5cb38" },
+  { path = "PSD/2025-03-28_HU_mean.csv", size_bytes = 12832506, sha256 = "7841f7792722ed400cd94d60512d5bd35359b9f64843b7ec11005ffd0630d25c" },
+  { path = "PSD/2025-03-29_HU_mean.csv", size_bytes = 12830606, sha256 = "4c5cc1053a454b2c10be9168aa6fad8972bafcc00aeac577c86aa5fdf5696ade" },
+  { path = "PSD/2025-03-30_HU_mean.csv", size_bytes = 12800509, sha256 = "820e1340462d52a4cb2225d5a8355a72688b1b32f8b6353a96959d6142a8c546" },
+  { path = "PSD/2025-03-31_HU_mean.csv", size_bytes = 12817408, sha256 = "ff65d573353faa4c17a53b449a4ef0ce4dd86650a540f1e8228f9df071fb9a54" },
+  { path = "PSD/2025-04-01_HU_mean.csv", size_bytes = 12801286, sha256 = "789c91a90793e9a327169dbddaa0bdcf681918615ec31a02008d4ce26f501992" },
+  { path = "PSD/2025-04-02_HU_mean.csv", size_bytes = 12815744, sha256 = "9bb6e4e24c2e8e9d2aa292c7131a22c1434699ef2a2a4fb1e0543fb1ff90bd96" },
+  { path = "PSD/2025-04-03_HU_mean.csv", size_bytes = 12785053, sha256 = "03df091b4c74c9c55d75d77d6e10ab4892ea9aedc35266e3f0c462d986835a25" },
+  { path = "PSD/2025-04-04_HU_mean.csv", size_bytes = 12801295, sha256 = "f30a057d1bc5f8229485ecbacc3e8b3a0f867fc958dd8b967c76a6f203858974" },
+  { path = "PSD/2025-04-05_HU_mean.csv", size_bytes = 12784227, sha256 = "e46b7b164eaee0dd663b69b7db9f67cd70d99bddbd963ac7d9b77822761e86f2" },
+  { path = "PSD/2025-04-06_HU_mean.csv", size_bytes = 12799233, sha256 = "0b5068625685c30238a3dd3c791dc93c7c04ac132ffadf21eeed995bdb703dd3" },
+  { path = "PSD/2025-04-07_HU_mean.csv", size_bytes = 12799224, sha256 = "17bba8d7548a468c655a6185ef9ca51763eb855e77d361284b08e99e8e6ebd97" },
+  { path = "PSD/2025-04-08_HU_mean.csv", size_bytes = 12814584, sha256 = "5994782b4035d998e540489b05099c888bda3df94236c14c3b916c7941ffd868" },
+  { path = "PSD/2025-04-09_HU_mean.csv", size_bytes = 12831182, sha256 = "b34a2f47dc7ac8f572f0fde5f443921a4de73fa8efa8bfe59814f701be9495db" },
+  { path = "PSD/2025-04-10_HU_mean.csv", size_bytes = 12822769, sha256 = "ff1aac831228550d6152faf96dd8d68943612e0c2284d04bf16460d5bc92e4b4" },
+  { path = "PSD/2025-04-11_HU_mean.csv", size_bytes = 12835247, sha256 = "fb02ee72c4d1678f7034339d6d427c250270ff8d41eda91f60e94db76f87fda8" },
+]
+
+[[files]]
+path = "PSD/{date}_HU_max.csv"
+file_count = 42
+total_size_bytes = 550647429
+role = "H1 반복 사이트: HU 최대 PSD"
+contents = [
+  { path = "PSD/2025-03-01_HU_max.csv", size_bytes = 13494631, sha256 = "02c2542d904248d1f5db8360c1661ad574cc7aefb0bccf8ceb0c2b98ffe6e3b0" },
+  { path = "PSD/2025-03-02_HU_max.csv", size_bytes = 13440621, sha256 = "564182ef8cf9b8e44fbfd72acf6c364ddd2c95176852c5610db9f6252e598861" },
+  { path = "PSD/2025-03-03_HU_max.csv", size_bytes = 13447819, sha256 = "4669201b854f4cf4515789606295ef3c2ae9c6607f0a3278719ba5c454fcf548" },
+  { path = "PSD/2025-03-04_HU_max.csv", size_bytes = 9603716, sha256 = "cc33beeaa77a04aa948bdef81ea72e688e52387eb19c4f9f6dde557b3397d26a" },
+  { path = "PSD/2025-03-05_HU_max.csv", size_bytes = 13377181, sha256 = "1e68175946554fc291e0d8004b50a5b0a2872a02718ab4fad40ecae460af95ba" },
+  { path = "PSD/2025-03-06_HU_max.csv", size_bytes = 13353038, sha256 = "a39304411879b90f346f771e2c69d06ed684dbe3fac7037aaba14df0ce883b9e" },
+  { path = "PSD/2025-03-07_HU_max.csv", size_bytes = 13354068, sha256 = "8a9c8d311d1ffe0d8911cfcdbced5d11e08254260d73c9a3b796e4a1e1e13f55" },
+  { path = "PSD/2025-03-08_HU_max.csv", size_bytes = 13331887, sha256 = "a4fefdf1ee913f924100f78c3a194abfd7d785bb81547da9aed10bb01bdee340" },
+  { path = "PSD/2025-03-09_HU_max.csv", size_bytes = 13299341, sha256 = "78e85b3bfd88a2b67f5484937cb5b8f027e8ce74727e50fab16673e624251421" },
+  { path = "PSD/2025-03-10_HU_max.csv", size_bytes = 13289420, sha256 = "a2c6b992b1aa722847a7a105032a110d6d47ce42bf324e6127ee4d15ac2c35a3" },
+  { path = "PSD/2025-03-11_HU_max.csv", size_bytes = 13259490, sha256 = "c4c71bbbb35ac7464607fb2046d918e4303a633c9a1167111f7caf4d06453d08" },
+  { path = "PSD/2025-03-12_HU_max.csv", size_bytes = 13262380, sha256 = "e84d317316260fc2ebda590fc41282cb77d5f1510a2783ac4a231c22e09f356c" },
+  { path = "PSD/2025-03-13_HU_max.csv", size_bytes = 13194777, sha256 = "ab123c26bc8db760fc3c1ff8afcf2cb4c1ef968c2d4e5635d492c7afb04a59c6" },
+  { path = "PSD/2025-03-14_HU_max.csv", size_bytes = 13223605, sha256 = "3a840a7dcfec971bb0556f3f8872eccb8bd421f0d63d17b7f7426e047c19e130" },
+  { path = "PSD/2025-03-15_HU_max.csv", size_bytes = 13241979, sha256 = "c9cc6a50de54c13144ef87a35e5cc93bd7eeedeab1438fd510e85e88b1dd43ff" },
+  { path = "PSD/2025-03-16_HU_max.csv", size_bytes = 13197555, sha256 = "00a0de28e42015316dfeb1ccad5bffb9a86901debe43cb9c2a956a41529049b1" },
+  { path = "PSD/2025-03-17_HU_max.csv", size_bytes = 13140115, sha256 = "8e6c17118f353554a4766e340c9905d4ed7fa434165719ea700d1f57a922b65b" },
+  { path = "PSD/2025-03-18_HU_max.csv", size_bytes = 13163063, sha256 = "14cdab04631396dcdcaf379c2b856cd4068b45c0240960d2d04ef8302dcfb6e8" },
+  { path = "PSD/2025-03-19_HU_max.csv", size_bytes = 13173013, sha256 = "bae0559630214d5da2ac5bbf5db9c5b2ee21d6449852837320e597e96f062d0a" },
+  { path = "PSD/2025-03-20_HU_max.csv", size_bytes = 13131404, sha256 = "75f08c65d52a60fe340e2438e111c97f951382713addf9b5993c96f996dbbd54" },
+  { path = "PSD/2025-03-21_HU_max.csv", size_bytes = 13147908, sha256 = "b6941b3d15b708966655e3844c99ce7bdc9ed65a5f485f16acfa2076dca6e870" },
+  { path = "PSD/2025-03-22_HU_max.csv", size_bytes = 13132627, sha256 = "2ee4aeb8b40ef092fcc1325b0c976e9cafd34748d698530f1a082096b283ebdc" },
+  { path = "PSD/2025-03-23_HU_max.csv", size_bytes = 13167583, sha256 = "191cb2f39caabf169484af23d312f176589ccca065742ef250ba17595995d9b4" },
+  { path = "PSD/2025-03-24_HU_max.csv", size_bytes = 13100571, sha256 = "4a28b2c16fcbcc42aaf44f3ac89da880a91e2fc572caaa65cbcdd27f8a6c25f1" },
+  { path = "PSD/2025-03-25_HU_max.csv", size_bytes = 13082018, sha256 = "da596ef7a9e7c86bea7628da195b843b3baa0fb413da0bba79f9bd8fbbdcd4b6" },
+  { path = "PSD/2025-03-26_HU_max.csv", size_bytes = 13124028, sha256 = "2196acd498e5aac714d4105bd9d66461cac9539bce39be97e0156611b8f0aeea" },
+  { path = "PSD/2025-03-27_HU_max.csv", size_bytes = 13082632, sha256 = "10579f32c5750f7e93a7ce28e9354e62452a69647a905319305fb341864b039f" },
+  { path = "PSD/2025-03-28_HU_max.csv", size_bytes = 13126461, sha256 = "b678e202500344ea38e7d1b8678c5b790c77906f4d5f6821eae05420d7c6210f" },
+  { path = "PSD/2025-03-29_HU_max.csv", size_bytes = 13202658, sha256 = "57a90cf193ff3f4fbe96dc788ccd9a4cd14db5e638332a8cbe7cd20d273b1722" },
+  { path = "PSD/2025-03-30_HU_max.csv", size_bytes = 13127939, sha256 = "0855f1a53c6dff6fc3b717ec2e2407c7b304183eab372c5988f1aff9f43e6304" },
+  { path = "PSD/2025-03-31_HU_max.csv", size_bytes = 13124602, sha256 = "18f9e9a66b0aeb984d3f34a7ac6c20a07e4096d33584c19d51b54c634ffc7b7d" },
+  { path = "PSD/2025-04-01_HU_max.csv", size_bytes = 13103736, sha256 = "d6956af7c50004cad69e09ad67be1b98cb5e6f6a580e090a56114990f21a15b6" },
+  { path = "PSD/2025-04-02_HU_max.csv", size_bytes = 13097905, sha256 = "d028b6dae4b158737e84834bdc374a6e0546007e8f1f01b6d41a741ccb6ce379" },
+  { path = "PSD/2025-04-03_HU_max.csv", size_bytes = 13087689, sha256 = "269840330cd266bdd5340e398782fe796dca08713b2901508a9a2907bf07613e" },
+  { path = "PSD/2025-04-04_HU_max.csv", size_bytes = 13120283, sha256 = "ff734868104b4340c5c49f8e120ec78f170451c350b0f8c45fe9a1bf38f91852" },
+  { path = "PSD/2025-04-05_HU_max.csv", size_bytes = 13094254, sha256 = "abb6597874ff7e626d58c3c2c7921c1b8e831e455a385958ea5e8ed0558a9faa" },
+  { path = "PSD/2025-04-06_HU_max.csv", size_bytes = 13119790, sha256 = "e81f508abb6aa572a577198b8fd7aeacdddf22ba9fc6575e0bd9a370f4b471cd" },
+  { path = "PSD/2025-04-07_HU_max.csv", size_bytes = 13103674, sha256 = "75896318d84663eeaaf14d5dff49f3f03150ae1e4f28fc636df08e1c20d54e6d" },
+  { path = "PSD/2025-04-08_HU_max.csv", size_bytes = 13124614, sha256 = "3685d87791e5cda52094930c203ed7ad67ce26a23b0743cf7586d465da15820a" },
+  { path = "PSD/2025-04-09_HU_max.csv", size_bytes = 13136041, sha256 = "d873c9f45e338c1965d10d95e3f29e73d8e78fff6378b0ab0483db544c117ff1" },
+  { path = "PSD/2025-04-10_HU_max.csv", size_bytes = 13125942, sha256 = "e8d19c3c81e46b43649db7d3a5a975e87e6231428d228363d3f702bd646f7713" },
+  { path = "PSD/2025-04-11_HU_max.csv", size_bytes = 13135371, sha256 = "78e9890e787f3fd5ae0e371d70b97f3af180b654f5a14119eed90c1765c82b06" },
+]
+
+# 위 4개 그룹 합계: 2168712520 바이트 (약 2.17 GB)
+
+# 선택 후보 (PSD 로 부족할 때만). 스윕 단위 채널 파워(max/median/mean)가 필요하면 월별 Summaries 를 쓴다. 센서 전체가 한 파일에 들어 있어 용량이 크다.
+[[files]]
+path = "Summaries/2025_03.csv"
+size_bytes = 476090150
+sha256 = "74b191a3431906eed39d6e664dc8e63b661c272e6ca8b20f9a08b60e452b8b41"
+role = "선택: 2025년 3월 전 센서 채널 파워 요약 (max/median/mean, overload 플래그)"
+
+[[files]]
+path = "Summaries/2025_04.csv"
+size_bytes = 465937574
+sha256 = "c9fbfbf678cc10b82ec7cc3bf4560f9acf9efe8b1f10ab567063582523df767e"
+role = "선택: 2025년 4월 전 센서 채널 파워 요약"
+
+# 선택 후보: Midway 원본 일 단위 zip (SigMF). 시계열 파워·PFP·APD 와 센서 보정 메타데이터까지 필요할 때만 받는다.
+
+[[files]]
+path = "Raw Data/{date}_Midway.zip"
+file_count = 42
+total_size_bytes = 2835055425
+role = "선택: Midway 일 단위 SigMF zip (보정·센서 메타데이터 포함)"
+contents = [
+  { path = "Raw Data/2025-03-01_Midway.zip", size_bytes = 65197969, sha256 = "204c2d70dae417b179fa9f0949b2230c0c5fc75e5ed6984c6cb97fc6b57ada48" },
+  { path = "Raw Data/2025-03-02_Midway.zip", size_bytes = 64881766, sha256 = "e697cc8ef2b2cd8d9f2cf6718124adf84d6dc7f1cffa0f282ade5dd35ce488b5" },
+  { path = "Raw Data/2025-03-03_Midway.zip", size_bytes = 65269036, sha256 = "3ffa44b6db6bf45b9c079ca4d5810482204bcac0d4a554bba65fac8d287b34d5" },
+  { path = "Raw Data/2025-03-04_Midway.zip", size_bytes = 64451987, sha256 = "90ead0de963102cb6f016111565927ae90efd653f45ac02c5b7bfc0bc1b79445" },
+  { path = "Raw Data/2025-03-05_Midway.zip", size_bytes = 64347313, sha256 = "f33e5d565398b7fe3987eecb556bab6611dce7608213725ddfac1d813ec51861" },
+  { path = "Raw Data/2025-03-06_Midway.zip", size_bytes = 64951009, sha256 = "c7ee613f3ce52bedd83b22c5a50a0419e1192e6eb7c7543836db69c72df11237" },
+  { path = "Raw Data/2025-03-07_Midway.zip", size_bytes = 64634383, sha256 = "8420569b5215b71f851a2e2133371d36ea94bc50dad67bfd7e08e2c2ddc92882" },
+  { path = "Raw Data/2025-03-08_Midway.zip", size_bytes = 65271101, sha256 = "1db920ba5d5bcb4cad35408c57df8f9781b5414e3a375a91fda593c859b8a982" },
+  { path = "Raw Data/2025-03-09_Midway.zip", size_bytes = 71084583, sha256 = "2c0ff5b2c6590b12d91727d176bdd2c82643d48d066731c6dbe4f9790e40ff21" },
+  { path = "Raw Data/2025-03-10_Midway.zip", size_bytes = 68732897, sha256 = "4e763cf76f0597c50ff52994953af5fdf2244c9a9f21d86f8ef323ef130f9657" },
+  { path = "Raw Data/2025-03-11_Midway.zip", size_bytes = 66238815, sha256 = "8f3703b3f8eb3d63088dd904a78248b6c898d7d66ff213bc65538e39f475be9c" },
+  { path = "Raw Data/2025-03-12_Midway.zip", size_bytes = 63987786, sha256 = "72dbfc9c678ea36548c244b84860f1d1625c1d364190b171cb3eaa4a072d3719" },
+  { path = "Raw Data/2025-03-13_Midway.zip", size_bytes = 64868083, sha256 = "89f9560c13f187386f168509c83941b64fa668fd7f3312d52358c5ddf521a035" },
+  { path = "Raw Data/2025-03-14_Midway.zip", size_bytes = 64098265, sha256 = "9915388cb7fb23716b1290d5661a5363b1bd782aeefe717ad271014607a7a57e" },
+  { path = "Raw Data/2025-03-15_Midway.zip", size_bytes = 63895527, sha256 = "9020d92df87ba511aa94f64bc390a8d9b3e923bb6107518986c53eacca2e70bf" },
+  { path = "Raw Data/2025-03-16_Midway.zip", size_bytes = 69753221, sha256 = "4d96fb116e2183ab73ad4fec7e216981fbf514cb420dc55ba5c6d029b0a05e6c" },
+  { path = "Raw Data/2025-03-17_Midway.zip", size_bytes = 70153558, sha256 = "3e9f9f8383a5b0f30e2407dbbde9d1877f4ce7688a8079881057d4f8834f9bff" },
+  { path = "Raw Data/2025-03-18_Midway.zip", size_bytes = 66984492, sha256 = "bc75fcc5af98f94692b9e81ced5c603eca739f8624573d1313581228843b721b" },
+  { path = "Raw Data/2025-03-19_Midway.zip", size_bytes = 68807725, sha256 = "710b33d5f8bc0b3bfeb149a4628d01f1d0f503f5ab3f995dd1a194cc963e25a8" },
+  { path = "Raw Data/2025-03-20_Midway.zip", size_bytes = 69386159, sha256 = "85ac690da0e358a9446562887235b7a2157bfd5c4ed5defb67f2636f2a8e1028" },
+  { path = "Raw Data/2025-03-21_Midway.zip", size_bytes = 68849553, sha256 = "9da200c28ad66eb2a28c9acfa4183066745d3f57492b1ecb04fe6f77bb06d3d2" },
+  { path = "Raw Data/2025-03-22_Midway.zip", size_bytes = 68287553, sha256 = "87c0a551757afe1c8a1cdf90a2535e427d7ff191db0eb62d7cebe033e00e64b6" },
+  { path = "Raw Data/2025-03-23_Midway.zip", size_bytes = 67367349, sha256 = "af8435c8b6b37213a42978fbbfb4031a5781b71c7453bedfa272ca53d059e211" },
+  { path = "Raw Data/2025-03-24_Midway.zip", size_bytes = 67023062, sha256 = "366664194195796592e6079a42f66a77c77bfd7deb74ff19f27698e89fd59d07" },
+  { path = "Raw Data/2025-03-25_Midway.zip", size_bytes = 69707446, sha256 = "2bf07998d302738a14c8cea59552e7024c5f20748cf40beb3bf1707b2ec4bdc2" },
+  { path = "Raw Data/2025-03-26_Midway.zip", size_bytes = 68262840, sha256 = "62394cb6aee541e277d063cd9db85233e7a27cb4a5f8bba168b2026f00268a7c" },
+  { path = "Raw Data/2025-03-27_Midway.zip", size_bytes = 65324231, sha256 = "04dd3c2498222f1960f356a53edf96eadd1f114d4b1511337b571e95240d2bbe" },
+  { path = "Raw Data/2025-03-28_Midway.zip", size_bytes = 64971653, sha256 = "99afb7bac7068d999ed68988ba7881f321e6066c7299797c258905225e154beb" },
+  { path = "Raw Data/2025-03-29_Midway.zip", size_bytes = 65849289, sha256 = "ce6ada8924e036dbfa2ec51c05b20f6a91b39b31f195644bc80335975e03c923" },
+  { path = "Raw Data/2025-03-30_Midway.zip", size_bytes = 67732738, sha256 = "4673074d8dbc343eb7a9e4178c07c8e6cacbb5fdc16a8af750408a7a43b614c3" },
+  { path = "Raw Data/2025-03-31_Midway.zip", size_bytes = 66712936, sha256 = "7a0f3bdc4fb9a4df060f8819b75483a58e1f05e145169e64232f49377b90d783" },
+  { path = "Raw Data/2025-04-01_Midway.zip", size_bytes = 66046116, sha256 = "448789ca927fe0866bc117548da500ff93fd6f36f30a8a80bfc1a5630c34ae51" },
+  { path = "Raw Data/2025-04-02_Midway.zip", size_bytes = 66983818, sha256 = "436ecd801b7398b2f096dd75fd2ef5c1da02c0df36854c36681026370ccddd4b" },
+  { path = "Raw Data/2025-04-03_Midway.zip", size_bytes = 66814780, sha256 = "331161d4dd1f784732de61928886804964f5d482765ab3230c50863d2d278a07" },
+  { path = "Raw Data/2025-04-04_Midway.zip", size_bytes = 66225223, sha256 = "02e9be82c3d3d1291e5cf22f4846dccbf97bf393af9263625bae157020848b15" },
+  { path = "Raw Data/2025-04-05_Midway.zip", size_bytes = 68149920, sha256 = "93b96a2a1191f82664874de7d4c78bdf621ab6599225f9e11d4383aba4ec26d4" },
+  { path = "Raw Data/2025-04-06_Midway.zip", size_bytes = 70785393, sha256 = "48fb12d28ba3f4c255a8978767c474c3ffba31612157732771dfacfeaa721a18" },
+  { path = "Raw Data/2025-04-07_Midway.zip", size_bytes = 75598137, sha256 = "7ca3aa9babd75f0bdf6ae8de10b7e7313b31dfe2e3d068d0920c3185d8e97438" },
+  { path = "Raw Data/2025-04-08_Midway.zip", size_bytes = 72910172, sha256 = "86cf0fc3f99ca40c23a53d231e1d28a638e0d6baf6a233042056829334ac348b" },
+  { path = "Raw Data/2025-04-09_Midway.zip", size_bytes = 72056619, sha256 = "efa4f21753f279836e1baa7ccf98e3315b5f76223ada416d2767f3aa913164c8" },
+  { path = "Raw Data/2025-04-10_Midway.zip", size_bytes = 70963276, sha256 = "917e228b89798b9c0cbbd3d5361cf442c42e18903db6b623de2693a2ad39d363" },
+  { path = "Raw Data/2025-04-11_Midway.zip", size_bytes = 71437646, sha256 = "0b45a3f6fdfb0d6de2126237f365139dd13aa14dbebb852a23c8eb0a3ff574b9" },
+]
+
+# 구조 확인용 최소 표본 후보 (아직 받지 않았다). 첫 몇 행만 보면 스윕 간격과 CSV 열 구조를 확인할 수 있다.
+# PSD/2025-03-01_Midway_mean.csv (12,848,696 B) 위 그룹에 포함. 또는 Day Plots/Day_Activity_inspect_Midway_doi_2025-03-01.png (139,257 B, sha256 744bbf355d5aafd5cc817a30fcbb905ca15d0f8f03b12870114c0e45b66e64c1)
