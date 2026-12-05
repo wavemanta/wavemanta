@@ -2,15 +2,26 @@
 //!
 //! - `synth`: 결정적 합성 IQ 파일 생성(정합성 fixture, 탐지 음성 사례)
 //! - `psd`  : IQ 파일 → PSD(dB) 프레임 + 탐지 타일, 요약은 stdout JSON
+//! - `delta-synth`: 결정적 합성 장기 PSD 시계열(.wmpsd) 생성(V0.3 하네스 검증용)
+//! - `delta-eval` : 장기 PSD 시계열에서 기준선 비교(RF Delta H1 프로토콜), 보고는 stdout JSON
 //!
 //! 출력 문구는 영어(공개 CLI), 주석은 한국어.
 
 use clap::{Args, Parser, Subcommand};
 use serde::Serialize;
+use std::fmt::Display;
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::str::FromStr;
+use wavemanta_core::delta::baseline::{BaselineParams, BaselineSpec};
+use wavemanta_core::delta::eval::{self, EvalConfig};
+use wavemanta_core::delta::inject::InjectConfig;
+use wavemanta_core::delta::metrics::{BootstrapConfig, BootstrapUnit};
+use wavemanta_core::delta::series::{PsdSeries, Unit, parse_date};
+use wavemanta_core::delta::synth::{self as dsynth, SynthConfig};
+use wavemanta_core::delta::tiles::{TileConfig, TileScore};
 use wavemanta_core::detect::{Detector, DetectorConfig, Tile};
 use wavemanta_core::iq::{IqReader, write_interleaved};
 use wavemanta_core::meta::ClipMeta;
@@ -32,6 +43,211 @@ enum Cmd {
     Psd(PsdArgs),
     /// Detection recall / false-positive rate when a recording is degraded with added white noise.
     SnrSweep(SnrArgs),
+    /// Generate a deterministic synthetic long-term PSD time series (.wmpsd).
+    DeltaSynth(Box<DeltaSynthArgs>),
+    /// Compare RF baselines on a long-term PSD time series with injected synthetic emitters.
+    DeltaEval(Box<DeltaEvalArgs>),
+}
+
+/// MIN:MAX 쌍 인자.
+#[derive(Clone, Copy, Debug)]
+struct Pair<T>(T, T);
+
+impl<T: FromStr> FromStr for Pair<T> {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, String> {
+        let (a, b) = s.split_once(':').ok_or("expected MIN:MAX")?;
+        let p = |x: &str| x.parse::<T>().map_err(|_| format!("bad value {x:?}"));
+        Ok(Pair(p(a)?, p(b)?))
+    }
+}
+
+impl<T: Display> Display for Pair<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}:{}", self.0, self.1)
+    }
+}
+
+const SD: SynthConfig = SynthConfig::DEFAULT;
+
+/// Components are disabled by setting their size or rate to 0 (see docs/v0.3/harness.md).
+#[derive(Args)]
+struct DeltaSynthArgs {
+    #[arg(long)]
+    out: PathBuf,
+    #[arg(long, default_value_t = SD.seed)]
+    seed: u64,
+    /// First local day (YYYY-MM-DD). The default is a Monday.
+    #[arg(long, default_value = "2026-01-05")]
+    start_date: String,
+    #[arg(long, default_value_t = SD.days)]
+    days: u32,
+    /// Minutes between rows (must divide 1440).
+    #[arg(long, default_value_t = SD.step_minutes)]
+    step_minutes: u32,
+    #[arg(long, default_value_t = SD.n_bins)]
+    bins: usize,
+    #[arg(long, default_value_t = SD.freq_start_hz)]
+    freq_start_hz: f64,
+    #[arg(long, default_value_t = SD.freq_step_hz)]
+    freq_step_hz: f64,
+    /// Fixed local time offset used for hour-of-day and day boundaries.
+    #[arg(long, default_value_t = SD.tz_offset_minutes, allow_hyphen_values = true)]
+    tz_offset_minutes: i32,
+    #[arg(long, default_value_t = SD.floor_db, allow_hyphen_values = true)]
+    floor_db: f32,
+    #[arg(long, default_value_t = SD.ripple_db)]
+    ripple_db: f32,
+    /// Per-cell measurement noise (dB, Gaussian).
+    #[arg(long, default_value_t = SD.noise_sd_db)]
+    noise_sd_db: f32,
+    /// Per-row offset shared by all bins (dB standard deviation).
+    #[arg(long, default_value_t = SD.row_jitter_db)]
+    row_jitter_db: f32,
+    /// Per-day offset shared by all rows of a day (dB standard deviation).
+    #[arg(long, default_value_t = SD.day_jitter_db)]
+    day_jitter_db: f32,
+    /// Number of always-on carriers.
+    #[arg(long, default_value_t = SD.carriers)]
+    carriers: usize,
+    #[arg(long, default_value_t = Pair(SD.carrier_db.0, SD.carrier_db.1))]
+    carrier_db: Pair<f32>,
+    /// Number of busy bands whose floor and occupancy follow the activity profile.
+    #[arg(long, default_value_t = SD.busy_bands)]
+    busy_bands: usize,
+    #[arg(long, default_value_t = Pair(SD.busy_bw_bins.0, SD.busy_bw_bins.1))]
+    busy_bw_bins: Pair<usize>,
+    #[arg(long, default_value_t = Pair(SD.busy_level_db.0, SD.busy_level_db.1))]
+    busy_level_db: Pair<f32>,
+    /// Occupancy probability at activity 0 and at activity 1.
+    #[arg(long, default_value_t = Pair(SD.busy_p.0, SD.busy_p.1))]
+    busy_p: Pair<f64>,
+    #[arg(long, default_value_t = SD.busy_dwell_minutes)]
+    busy_dwell_minutes: f64,
+    /// Daily-cycle strength in [0, 1]; 0 disables the daily cycle (same mean activity).
+    #[arg(long, default_value_t = SD.diurnal_strength)]
+    diurnal_strength: f64,
+    /// Daily peak sharpness k >= 1 (activity profile raised to the power k; 1 = cosine).
+    #[arg(long, default_value_t = SD.diurnal_sharpness)]
+    diurnal_sharpness: u32,
+    /// Busy-band floor rise at activity 1 (dB).
+    #[arg(long, default_value_t = SD.diurnal_rise_db)]
+    diurnal_rise_db: f32,
+    #[arg(long, default_value_t = SD.peak_hour)]
+    peak_hour: f64,
+    /// Activity multiplier on Saturday and Sunday; 1 disables the weekly pattern.
+    #[arg(long, default_value_t = SD.weekend_factor)]
+    weekend_factor: f64,
+    /// Linear floor drift (dB per day); 0 disables it.
+    #[arg(long, default_value_t = SD.drift_db_per_day, allow_hyphen_values = true)]
+    drift_db_per_day: f32,
+    /// Number of intermittent-transmitter channels; 0 disables them.
+    #[arg(long, default_value_t = SD.intermittent_channels)]
+    intermittent_channels: usize,
+    #[arg(long, default_value_t = SD.intermittent_rate_per_day)]
+    intermittent_rate_per_day: f64,
+    #[arg(long, default_value_t = Pair(SD.intermittent_db.0, SD.intermittent_db.1))]
+    intermittent_db: Pair<f32>,
+    #[arg(long, default_value_t = Pair(SD.intermittent_minutes.0, SD.intermittent_minutes.1))]
+    intermittent_minutes: Pair<u32>,
+    /// Number of whole-row missing segments; 0 disables them.
+    #[arg(long, default_value_t = SD.missing_segments)]
+    missing_segments: usize,
+    #[arg(long, default_value_t = Pair(SD.missing_hours.0, SD.missing_hours.1))]
+    missing_hours: Pair<f64>,
+    /// Store linear power instead of dB.
+    #[arg(long)]
+    linear: bool,
+}
+
+#[derive(Args)]
+struct DeltaEvalArgs {
+    /// Long-term PSD series (.wmpsd, docs/v0.3/harness.md).
+    #[arg(long)]
+    input: PathBuf,
+    /// Also write the full report as pretty-printed JSON.
+    #[arg(long)]
+    out: Option<PathBuf>,
+    /// Write per-tile scores as JSON lines (negatives from clean data, positives from injected data).
+    #[arg(long)]
+    tiles_out: Option<PathBuf>,
+    #[arg(long, default_value_t = 14)]
+    train_days: u32,
+    /// Days between training and evaluation (>= 1).
+    #[arg(long, default_value_t = 1)]
+    gap_days: u32,
+    /// Limit the evaluation period (default: all remaining days).
+    #[arg(long)]
+    eval_days: Option<u32>,
+    /// Baselines to compare; differences are reported against the first one.
+    #[arg(
+        long,
+        value_delimiter = ',',
+        default_value = "b0-static,t1-diurnal,t2-recent"
+    )]
+    baselines: Vec<BaselineSpec>,
+    /// Lower bound on the robust scale (dB), a numerical guard.
+    #[arg(long, default_value_t = 0.1)]
+    min_scale_db: f32,
+    /// Minimum valid samples for a location/scale estimate.
+    #[arg(long, default_value_t = 8)]
+    min_samples: usize,
+    /// T1: pool weekdays and weekends.
+    #[arg(long)]
+    t1_no_weekend: bool,
+    #[arg(long, default_value_t = 2.0)]
+    t2_half_life_hours: f64,
+    #[arg(long, default_value_t = 6.0)]
+    t2_window_hours: f64,
+    /// T2: leave observations with z >= this value out of the update.
+    #[arg(long, allow_hyphen_values = true)]
+    t2_exclude_z: Option<f32>,
+    #[arg(long, default_value_t = 8)]
+    tile_bins: usize,
+    /// Tile duration in minutes (must divide 1440).
+    #[arg(long, default_value_t = 15)]
+    tile_minutes: u32,
+    /// Tile score: mean or max of the cell z-scores.
+    #[arg(long, default_value = "mean")]
+    tile_score: TileScore,
+    #[arg(long, default_value_t = 0.5)]
+    min_valid_frac: f64,
+    /// A tile is positive when one emitter covers at least this fraction of its valid cells.
+    #[arg(long, default_value_t = 0.5)]
+    pos_cover: f64,
+    #[arg(long, default_value_t = 24)]
+    inject_per_day: usize,
+    /// Per-bin SNR levels relative to the local background (dB).
+    #[arg(
+        long,
+        value_delimiter = ',',
+        allow_hyphen_values = true,
+        default_value = "-9,-6,-3,0,3,6"
+    )]
+    snr_db: Vec<f32>,
+    #[arg(long, default_value = "8:16")]
+    inject_bw_bins: Pair<usize>,
+    #[arg(long, default_value = "20:60")]
+    inject_minutes: Pair<u32>,
+    /// Drop an emitter when more than this fraction of its footprint is missing.
+    #[arg(long, default_value_t = 0.5)]
+    inject_max_missing: f64,
+    /// Fixed false-alarm rates at which recall is reported.
+    #[arg(long, value_delimiter = ',', default_value = "0.001,0.01")]
+    far: Vec<f64>,
+    #[arg(long, default_value_t = 0.01)]
+    pauc_max_far: f64,
+    #[arg(long, default_value_t = 1000)]
+    bootstrap: usize,
+    #[arg(long, default_value_t = 1)]
+    block_days: usize,
+    /// Resampling unit: day (blocks of days) or tile (independent tiles, diagnostic only).
+    #[arg(long, default_value = "day")]
+    bootstrap_unit: BootstrapUnit,
+    #[arg(long, default_value_t = 0.95)]
+    ci_level: f64,
+    #[arg(long, default_value_t = 1)]
+    seed: u64,
 }
 
 #[derive(Args)]
@@ -363,11 +579,129 @@ fn snr_sweep(a: SnrArgs) -> Res<()> {
     Ok(())
 }
 
+fn delta_synth(a: DeltaSynthArgs) -> Res<()> {
+    let c = SynthConfig {
+        seed: a.seed,
+        start_day: parse_date(&a.start_date)?,
+        days: a.days,
+        step_minutes: a.step_minutes,
+        n_bins: a.bins,
+        freq_start_hz: a.freq_start_hz,
+        freq_step_hz: a.freq_step_hz,
+        tz_offset_minutes: a.tz_offset_minutes,
+        floor_db: a.floor_db,
+        ripple_db: a.ripple_db,
+        noise_sd_db: a.noise_sd_db,
+        row_jitter_db: a.row_jitter_db,
+        day_jitter_db: a.day_jitter_db,
+        carriers: a.carriers,
+        carrier_db: (a.carrier_db.0, a.carrier_db.1),
+        busy_bands: a.busy_bands,
+        busy_bw_bins: (a.busy_bw_bins.0, a.busy_bw_bins.1),
+        busy_level_db: (a.busy_level_db.0, a.busy_level_db.1),
+        busy_p: (a.busy_p.0, a.busy_p.1),
+        busy_dwell_minutes: a.busy_dwell_minutes,
+        diurnal_strength: a.diurnal_strength,
+        diurnal_sharpness: a.diurnal_sharpness,
+        diurnal_rise_db: a.diurnal_rise_db,
+        peak_hour: a.peak_hour,
+        weekend_factor: a.weekend_factor,
+        drift_db_per_day: a.drift_db_per_day,
+        intermittent_channels: a.intermittent_channels,
+        intermittent_rate_per_day: a.intermittent_rate_per_day,
+        intermittent_db: (a.intermittent_db.0, a.intermittent_db.1),
+        intermittent_minutes: (a.intermittent_minutes.0, a.intermittent_minutes.1),
+        missing_segments: a.missing_segments,
+        missing_hours: (a.missing_hours.0, a.missing_hours.1),
+        ..SD
+    };
+    let s = dsynth::generate(&c)?;
+    let unit = if a.linear { Unit::Linear } else { Unit::Db };
+    s.save(&a.out, unit)?;
+    let missing_rows = (0..s.n_rows())
+        .filter(|&r| s.row(r).iter().all(|v| v.is_nan()))
+        .count();
+    let summary = serde_json::json!({
+        "out": a.out, "rows": s.n_rows(), "bins": s.n_bins, "missing_rows": missing_rows,
+        "unit": unit, "source": s.source,
+    });
+    println!("{summary}");
+    Ok(())
+}
+
+fn delta_eval(a: DeltaEvalArgs) -> Res<()> {
+    let s = PsdSeries::load(&a.input)?;
+    let cfg = EvalConfig {
+        train_days: a.train_days,
+        gap_days: a.gap_days,
+        eval_days: a.eval_days,
+        baselines: a.baselines,
+        baseline_params: BaselineParams {
+            min_scale_db: a.min_scale_db,
+            min_samples: a.min_samples,
+            t1_split_weekend: !a.t1_no_weekend,
+            t2_half_life_hours: a.t2_half_life_hours,
+            t2_window_hours: a.t2_window_hours,
+            t2_exclude_z: a.t2_exclude_z,
+        },
+        tiles: TileConfig {
+            bins: a.tile_bins,
+            minutes: a.tile_minutes,
+            min_valid_frac: a.min_valid_frac,
+            pos_cover: a.pos_cover,
+            score: a.tile_score,
+        },
+        inject: InjectConfig {
+            per_day: a.inject_per_day,
+            snr_db: a.snr_db,
+            bw_bins: (a.inject_bw_bins.0, a.inject_bw_bins.1),
+            duration_minutes: (a.inject_minutes.0, a.inject_minutes.1),
+            max_missing_frac: a.inject_max_missing,
+            seed: a.seed,
+        },
+        fars: a.far,
+        pauc_max_far: a.pauc_max_far,
+        bootstrap: BootstrapConfig {
+            replicates: a.bootstrap,
+            block_days: a.block_days,
+            unit: a.bootstrap_unit,
+            level: a.ci_level,
+            seed: a.seed,
+        },
+    };
+    let names: Vec<&str> = cfg.baselines.iter().map(|b| b.name()).collect();
+    let (report, tiles) = eval::run_detailed(&s, &cfg, a.tiles_out.is_some())?;
+    if let Some(p) = &a.tiles_out {
+        let mut w = BufWriter::new(File::create(p)?);
+        for t in &tiles {
+            let mut v = serde_json::to_value(t)?;
+            let scores: serde_json::Map<String, serde_json::Value> = names
+                .iter()
+                .zip(&t.scores)
+                .map(|(n, s)| (n.to_string(), serde_json::json!(s)))
+                .collect();
+            v["scores"] = serde_json::Value::Object(scores);
+            serde_json::to_writer(&mut w, &v)?;
+            w.write_all(b"\n")?;
+        }
+        w.flush()?;
+    }
+    let mut v = serde_json::to_value(&report)?;
+    v["input"] = serde_json::json!(a.input.display().to_string());
+    if let Some(p) = &a.out {
+        std::fs::write(p, serde_json::to_string_pretty(&v)?)?;
+    }
+    println!("{v}");
+    Ok(())
+}
+
 fn main() -> ExitCode {
     let r = match Cli::parse().cmd {
         Cmd::Synth(a) => synth(a),
         Cmd::Psd(a) => psd(a),
         Cmd::SnrSweep(a) => snr_sweep(a),
+        Cmd::DeltaSynth(a) => delta_synth(*a),
+        Cmd::DeltaEval(a) => delta_eval(*a),
     };
     match r {
         Ok(()) => ExitCode::SUCCESS,
