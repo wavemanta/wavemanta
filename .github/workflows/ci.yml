@@ -1,0 +1,26 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: astral-sh/setup-uv@v6
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+      - run: cargo build --release --workspace
+      # 다운로드 데이터 없이 합성 fixture 로 SciPy 참조와 대조한다(CONTRACT.md).
+      - name: Reference check (synthetic fixture)
+        run: |
+          ./target/release/wavemanta synth --out fx.iq --fs 1e6 --samples 2000000 \
+            --tone=200000:-20 --tone=-312500:-35 --noise-db=-40 --seed 11
+          ./target/release/wavemanta psd --input fx.iq --fs 1e6 --psd-out fx.psd
+          uv run --with numpy --with scipy python reference/psd_reference.py \
+            --input fx.iq --fs 1e6 --rust-psd fx.psd --tolerance-db 0.01 --tolerance-p99-db 0.001

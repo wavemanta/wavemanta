@@ -29,7 +29,9 @@ full-pipeline numbers.
 | Input | RFUAV clip listed in `datasets/manifests/rfuav.toml` |
 | Sample format | float32 interleaved IQ |
 | Sample rate | From the clip's `.xml` metadata |
-| Transform | STFT: FFT size, window, overlap, scaling (to be fixed before the first run) |
+| Transform | STFT, FFT size 1024, periodic Hann, hop 512 (50 % overlap), no detrend, no padding |
+| Scaling | PSD density (V²/Hz), two-sided, fftshifted, `10·log10(max(psd, 1e-30))` |
+| Detector | Per-frame median floor; 16-bin tiles; detection if tile mean ≥ floor + 10 dB |
 | Output | PSD frames (dB) + detection tiles |
 
 ## Correctness rules
@@ -37,7 +39,13 @@ full-pipeline numbers.
 - PSD conventions must match the reference exactly: density vs. spectrum,
   one-sided vs. two-sided, window power correction, FFT shift.
 - The tolerance is stated in dB (absolute) per bin and as a summary statistic;
-  the exact value is set after the first reference run, not assumed.
+  the exact value for RFUAV data is set after the first reference run, not assumed.
+- Provisional gate for synthetic fixtures (from the first reference runs,
+  `docs/benchmarks/results/2026-12-05-synthetic-baseline.md`): max abs error
+  ≤ 0.01 dB on bins within 20 dB of the frame median, and p99 abs error
+  ≤ 0.001 dB over all compared bins. Bins deeper than 20 dB below the median are
+  still reported; float32 FFT rounding dominates there (observed up to 0.12 dB
+  at 88 dB below the median).
 - Synthetic fixtures (tones, chirps, white noise at known power) are checked in
   CI without any downloaded data.
 

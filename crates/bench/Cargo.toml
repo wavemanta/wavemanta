@@ -1,0 +1,18 @@
+[package]
+name = "wavemanta-bench"
+description = "Full-pipeline benchmark per docs/benchmarks/CONTRACT.md."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "wavemanta-bench"
+path = "src/main.rs"
+
+[dependencies]
+wavemanta-core.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+libc.workspace = true

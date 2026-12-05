@@ -2,7 +2,17 @@
 
 High-performance urban RF sensing research engine.
 
-> **Status: design stage.** No code, builds, measurements or field results yet.
+> **Status: V0.1 in progress.** Ingest → STFT/PSD → energy detection runs on
+> synthetic IQ and matches a SciPy reference. No RFUAV or field measurements yet.
+
+```bash
+cargo build --release
+./target/release/wavemanta synth --out fx.iq --fs 1e6 --samples 2000000 --tone=200000:-20 --noise-db=-40
+./target/release/wavemanta psd --input fx.iq --fs 1e6 --psd-out fx.psd --tiles-out fx.tiles
+uv run --with numpy --with scipy python reference/psd_reference.py \
+    --input fx.iq --fs 1e6 --rust-psd fx.psd --tolerance-db 0.01 --tolerance-p99-db 0.001
+./target/release/wavemanta-bench --input fx.iq --fs 1e6
+```
 
 | Read | For |
 |---|---|
