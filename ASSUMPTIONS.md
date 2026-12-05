@@ -1,0 +1,38 @@
+# Assumptions and hypotheses register
+
+Every unverified claim lives here with how it will be checked. Status values:
+`open`, `verified`, `refuted`, `dropped`.
+
+## Research hypotheses
+
+| ID | Hypothesis | How it is tested | Kill criterion | Status |
+|---|---|---|---|---|
+| H1 | A temporal RF baseline (time of day, persistence) separates meaningful change from routine variation better than a static baseline | V0.3 on long-term public environment data, same detector, same data | No improvement over a static baseline (including a VectorWarp-style stationary-clutter map) under a pre-registered metric | open |
+| H2 | RF Delta helps sense aircraft that do not transmit | Requires reflection-type recordings with ground truth (see H4) | No public or authorized data exists to test it within the gate → reported as "untestable", not as success | open |
+| H3 | A native implementation gives a measurable advantage over existing native engines on the chosen workload | Benchmark contract vs. GNU Radio / VectorWarp on identical workloads | No advantage on throughput, latency, resource use or correctness → re-examine the reason to build a new engine | open |
+
+## Data and environment assumptions
+
+| ID | Assumption | Check | Status |
+|---|---|---|---|
+| D1 | RFUAV raw clips are usable for V0.1 | Download one clip, verify sha256, extract `.rar`, parse `.xml` | open (metadata verified, extraction untested) |
+| D2 | RFUAV results do not generalize to dense urban conditions | Stated in every report (high SNR, single emitter, mostly controllers, no background recordings) | verified (by dataset description) |
+| D3 | Python reference code may already run in native/GPU libraries | Profile RFUAV's pipeline before claiming porting gains | open |
+| D4 | Ground-truth sources for position/velocity/heading exist | Candidates: ADS-B/MLAT logs bundled with passive-radar recordings (aircraft as proxy targets), Remote ID broadcasts from authorized flights | open |
+| D5 | NIST SEA-DATA covers long-term urban-relevant bands | Confirm bands, duration, sites, terms | open |
+| D6 | Disk budget allows the working set | 172 GB free; RFUAV is 70.3 GB compressed, larger extracted. Download per clip only | verified (2026-12-04) |
+
+## Competitive position
+
+| ID | Claim | Status |
+|---|---|---|
+| H5 | VectorWarp already provides native GPU passive radar on macOS/Linux, 2–8 channels, hardware-independent replay, tracking, a 3D airspace map, ADS-B/MLAT fusion, Remote ID integration, and a learned stationary-clutter map. Development build, single maintainer | verified from README 2026-12-04; code not built or measured |
+
+## Closed
+
+| Item | Result |
+|---|---|
+| Development hardware | Apple M4 Pro, 24 GB RAM, 20-core GPU (Metal 4), rustc 1.91.1 |
+| pyAPRiL location | `pyapril/pyapril`, GPL-3.0, last push 2023-12 |
+| OpenWorld Radio Twin | No accessible source repository → removed as dependency |
+| Sionna RT license | Apache-2.0 per LICENSE file |

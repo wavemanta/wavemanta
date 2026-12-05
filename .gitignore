@@ -1,0 +1,12 @@
+# 원시 데이터와 산출물은 커밋하지 않는다
+/datasets/raw/
+/datasets/extracted/
+/target/
+/benchmarks/runs/
+*.rar
+*.iq
+*.sigmf-data
+.DS_Store
+
+# 내부 기획 이력은 로컬에만 보관한다 (공개 저장소 제외)
+/archive/

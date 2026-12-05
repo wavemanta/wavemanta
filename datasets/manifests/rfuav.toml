@@ -1,0 +1,40 @@
+# RFUAV 데이터셋 매니페스트 (2026-12-04 Hugging Face API 로 확인)
+# 원본 데이터는 저장소에 커밋하지 않는다. datasets/raw/ 아래에 받고 .gitignore 로 제외한다.
+
+[dataset]
+name = "RFUAV"
+source = "https://huggingface.co/datasets/kitofrank/RFUAV"
+revision = "d91868143eb148bb5d87aa078e15ed3f8e1e7ed3"
+code = "https://github.com/kitoweeknd/RFUAV"
+paper = "https://arxiv.org/abs/2503.09033"
+license = "Apache-2.0"
+gated = false
+total_size_bytes = 70_300_000_000   # 약 70.3 GB, rar 18개 + 스펙트로그램 jpg
+archive_format = "rar"              # 해제 도구 미정: macOS 기본 bsdtar 의 RAR5 지원 여부 확인 필요
+sample_format = "float32 interleaved IQ"
+metadata = "클립별 .xml (DeviceType, Drone, SerialNumber, DataType, ReferenceSNRLevel, CenterFrequency, SampleRate, IFBandwidth, ScaleFactor)"
+notes = [
+  "공개분은 37개 클립의 부분집합",
+  "약 30개 클립이 지상 조종기(controller) 신호이고 기체(airframe)가 아님",
+  "드론이 없는 배경 기록이 없음 → 실제 배경 오탐률은 측정 불가",
+  "고 SNR 실험 환경. 도심 대표성 없음",
+]
+
+# V0.1 후보 (잠정)
+[[files]]
+path = "YUNZHUO H16.rar"
+size_bytes = 1215588647
+sha256 = "8442c8f79d870ae03d56619ada54ff7300fcf9f7e085aa9c2ea2b150491ac1a1"
+role = "v0.1 데이터 경로 검증 (가장 작은 클립)"
+
+[[files]]
+path = "DAUTEL EVO NANO.rar"
+size_bytes = 3365041319
+sha256 = "47935fca02b03e772e3f324fc468ba4614fb800791209c13654d24bcf5636d9e"
+role = "v0.1 기체 신호 클립"
+
+[[files]]
+path = "DJI MINI4 PRO.rar"
+size_bytes = 4945879172
+sha256 = "1f6162c2b1103b80151189724d81764987c688a59c4ab472f3547c9276ac5771"
+role = "예비"
