@@ -10,7 +10,7 @@ paper = "https://arxiv.org/abs/2503.09033"
 license = "Apache-2.0"
 gated = false
 total_size_bytes = 70_300_000_000   # 약 70.3 GB, rar 18개 + 스펙트로그램 jpg
-archive_format = "rar"              # 해제 도구 미정: macOS 기본 bsdtar 의 RAR5 지원 여부 확인 필요
+archive_format = "rar"              # macOS 기본 bsdtar 3.5.3(libarchive 3.7.4)로 해제 확인(2026-12-05)
 sample_format = "float32 interleaved IQ"
 metadata = "클립별 .xml (DeviceType, Drone, SerialNumber, DataType, ReferenceSNRLevel, CenterFrequency, SampleRate, IFBandwidth, ScaleFactor)"
 notes = [
@@ -26,6 +26,17 @@ path = "YUNZHUO H16.rar"
 size_bytes = 1215588647
 sha256 = "8442c8f79d870ae03d56619ada54ff7300fcf9f7e085aa9c2ea2b150491ac1a1"
 role = "v0.1 데이터 경로 검증 (가장 작은 클립)"
+verified = "2026-12-05: sha256 일치, 해제 39초"
+# 압축 안 내용(2026-12-05 확인). XML: 루트 SignalHoundIQFile, 단위 Hz, USRPX310, 2.44 GHz, 100 MS/s.
+# SampleCount=100000000 은 원래 녹음 1초 기준이고 배포본은 pack 당 1초 파일 2개다. ScaleFactor=80 의미 미확인.
+contents = [
+  { path = "YUNZHUO H16/pack1.xml", size_bytes = 534, sha256 = "533454494050a508575b11639b8788f101b0dc2e310cf3f7fcad5a3cb8912a5f", serial = "00047" },
+  { path = "YUNZHUO H16/pack1_0-1s.iq", size_bytes = 800000000, sha256 = "73880d0766923eca42e6ddba3b65fb25dafd8cf7b061037fedcecdc1147672ce" },
+  { path = "YUNZHUO H16/pack1_1-2s.iq", size_bytes = 800000000, sha256 = "4b45103acfd44bcdd320bf67aab8d3b0b456f770aee590c4e46e2648876a0b4d" },
+  { path = "YUNZHUO H16/pack2.xml", size_bytes = 534, sha256 = "71f5c845c2578ae911db071a0aa6c83f7f6c8cdb6edd20c424df7c7348035be4", serial = "00048" },
+  { path = "YUNZHUO H16/pack2_0-1s.iq", size_bytes = 800000000, sha256 = "6fc17a78941a3a39a446ab8d9cbfe4fa49568a6d416a082587d061a29b66ddd0" },
+  { path = "YUNZHUO H16/pack2_1-2s.iq", size_bytes = 800000000, sha256 = "600f3b7fda61d29fafc6c049eb44d02fede7c353ea6ca316612c284a4a53f1fe" },
+]
 
 [[files]]
 path = "DAUTEL EVO NANO.rar"

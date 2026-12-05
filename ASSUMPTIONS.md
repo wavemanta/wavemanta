@@ -15,7 +15,7 @@ Every unverified claim lives here with how it will be checked. Status values:
 
 | ID | Assumption | Check | Status |
 |---|---|---|---|
-| D1 | RFUAV raw clips are usable for V0.1 | Download one clip, verify sha256, extract `.rar`, parse `.xml` | open (metadata verified, extraction untested) |
+| D1 | RFUAV raw clips are usable for V0.1 | Download one clip, verify sha256, extract `.rar`, parse `.xml` | verified 2026-12-05 on YUNZHUO H16 (sha256 match, `bsdtar` extracts RAR, XML parsed, units Hz). `ScaleFactor` meaning still open |
 | D2 | RFUAV results do not generalize to dense urban conditions | Stated in every report (high SNR, single emitter, mostly controllers, no background recordings) | verified (by dataset description) |
 | D3 | Python reference code may already run in native/GPU libraries | Profile RFUAV's pipeline before claiming porting gains | open |
 | D4 | Ground-truth sources for position/velocity/heading exist | Candidates: ADS-B/MLAT logs bundled with passive-radar recordings (aircraft as proxy targets), Remote ID broadcasts from authorized flights | open |
