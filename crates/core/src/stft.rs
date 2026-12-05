@@ -7,6 +7,7 @@
 //! - 스케일: density, 1 / (fs · Σw²), 양측이라 2배 보정 없음
 //! - 프레임: 0 부터 hop 간격, 패딩 없음 → 프레임 수 = (N - nfft) / hop + 1
 //! - 출력: 10·log10(max(psd, PSD_FLOOR)), DC 가 가운데 오도록 fftshift
+//!   (log10 은 벡터화 가능한 근사 `db10`, 최대 절대 오차 약 2e-5 dB)
 
 use num_complex::Complex32;
 use rustfft::{Fft, FftPlanner};
@@ -67,6 +68,40 @@ pub fn hann_periodic(n: usize) -> Vec<f32> {
         .collect()
 }
 
+/// 프레임 하나의 출력. 두 슬라이스 모두 fftshift 된 순서다.
+#[derive(Clone, Copy)]
+pub struct Frame<'a> {
+    /// 10·log10(max(psd, PSD_FLOOR)).
+    pub db: &'a [f32],
+    /// 선형 PSD(V²/Hz), PSD_FLOOR 로 하한 처리. 탐지기는 이 값을 써서 dB→선형 역변환을 피한다.
+    pub lin: &'a [f32],
+}
+
+/// 10·log10(x), x 는 정규(normal) 양수 f32 여야 한다(PSD_FLOOR 하한이 보장한다).
+///
+/// libm log10f 는 원소마다 함수 호출이라 벡터화되지 않는다(프로파일상 전체의 24 %).
+/// 지수·가수로 나누고 가수를 [√½, √2) 로 옮긴 뒤 ln(m) = 2·atanh(s), s = (m-1)/(m+1) 급수로 계산한다.
+/// |s| ≤ 0.1716 이라 s⁹ 항까지면 f32 정밀도에 충분하다. 분기 없는 산술이라 컴파일러가 NEON 으로 벡터화한다.
+/// 출력이 f32 라 |dB| 가 클수록 표현 간격(ulp)이 커진다(300 dB 에서 3e-5 dB).
+/// 오차 한계: 출력 ulp 의 1.5 배 + 1e-6 dB 이하(테스트 `db10_error_within_ulps`).
+/// 실측 최대 절대 오차 1.9e-5 dB(1e-30..1e30 구간), libm f32 는 1.55e-5 dB.
+#[inline(always)]
+pub fn db10(x: f32) -> f32 {
+    const LN2: f32 = std::f32::consts::LN_2;
+    // 10/ln(10)
+    const DB_PER_NEPER: f32 = 4.342_944_8;
+    let bits = x.to_bits();
+    // 가수에 √2 의 가수 비트를 더해 반올림 경계를 [√½, √2) 로 옮긴다.
+    let adj = bits.wrapping_add(0x3f80_0000 - 0x3f35_04f3);
+    let e = ((adj >> 23) as i32 - 127) as f32;
+    let m = f32::from_bits((adj & 0x007f_ffff) + 0x3f35_04f3);
+    let s = (m - 1.0) / (m + 1.0);
+    let s2 = s * s;
+    let poly = 1.0 + s2 * (1.0 / 3.0 + s2 * (1.0 / 5.0 + s2 * (1.0 / 7.0 + s2 * (1.0 / 9.0))));
+    // dB = e·(10·log10 2) + (10/ln10)·2s·poly, 마지막 합산을 FMA 한 번으로 반올림한다.
+    e.mul_add(LN2 * DB_PER_NEPER, DB_PER_NEPER * 2.0 * s * poly)
+}
+
 pub struct PsdStft {
     cfg: StftConfig,
     fft: Arc<dyn Fft<f32>>,
@@ -76,6 +111,7 @@ pub struct PsdStft {
     work: Vec<Complex32>,
     scratch: Vec<Complex32>,
     frame_db: Vec<f32>,
+    frame_lin: Vec<f32>,
     frames: u64,
 }
 
@@ -96,6 +132,7 @@ impl PsdStft {
             work: vec![Complex32::default(); cfg.nfft],
             scratch,
             frame_db: vec![0.0; cfg.nfft],
+            frame_lin: vec![0.0; cfg.nfft],
             frames: 0,
         })
     }
@@ -108,9 +145,9 @@ impl PsdStft {
         self.frames
     }
 
-    /// 샘플을 밀어 넣고, 완성되는 프레임마다 `emit(frame_index, psd_db)` 를 부른다.
+    /// 샘플을 밀어 넣고, 완성되는 프레임마다 `emit(frame_index, frame)` 를 부른다.
     /// 청크 경계와 무관하게 같은 입력이면 같은 프레임이 나온다.
-    pub fn push(&mut self, samples: &[Complex32], mut emit: impl FnMut(u64, &[f32])) {
+    pub fn push(&mut self, samples: &[Complex32], mut emit: impl FnMut(u64, Frame<'_>)) {
         let (nfft, hop) = (self.cfg.nfft, self.cfg.hop);
         self.pending.extend_from_slice(samples);
         let mut start = 0;
@@ -121,13 +158,23 @@ impl PsdStft {
             }
             self.fft
                 .process_with_scratch(&mut self.work, &mut self.scratch);
-            // fftshift: 출력 j 는 FFT bin (j + nfft/2) mod nfft (짝수·홀수 nfft 모두 SciPy 와 같다)
-            let half = nfft / 2;
-            for (j, out) in self.frame_db.iter_mut().enumerate() {
-                let p = self.work[(j + nfft - half) % nfft].norm_sqr() * self.scale;
-                *out = 10.0 * p.max(PSD_FLOOR).log10();
+            // fftshift: 출력 j 는 FFT bin (j + nfft/2) mod nfft (짝수·홀수 nfft 모두 SciPy 와 같다).
+            // 나머지 연산 없이 [k0..] 와 [..k0] 두 구간을 이어 붙인다(원소별 나눗셈은 벡터화를 막는다).
+            let k0 = nfft - nfft / 2;
+            let (lo, hi) = self.work.split_at(k0);
+            for (lin, x) in self.frame_lin.iter_mut().zip(hi.iter().chain(lo)) {
+                *lin = (x.norm_sqr() * self.scale).max(PSD_FLOOR);
             }
-            emit(self.frames, &self.frame_db);
+            for (db, &lin) in self.frame_db.iter_mut().zip(&self.frame_lin) {
+                *db = db10(lin);
+            }
+            emit(
+                self.frames,
+                Frame {
+                    db: &self.frame_db,
+                    lin: &self.frame_lin,
+                },
+            );
             self.frames += 1;
             start += hop;
         }
@@ -144,7 +191,7 @@ mod tests {
         let mut s = PsdStft::new(cfg).unwrap();
         let mut out = Vec::new();
         for c in x.chunks(chunk) {
-            s.push(c, |_, f| out.push(f.to_vec()));
+            s.push(c, |_, f| out.push(f.db.to_vec()));
         }
         out
     }
@@ -228,7 +275,7 @@ mod tests {
         let mut s = PsdStft::new(cfg).unwrap();
         let (mut sum, mut n) = (0f64, 0u64);
         s.push(&x, |_, f| {
-            for &d in f {
+            for &d in f.db {
                 sum += 10f64.powf(d as f64 / 10.0);
                 n += 1;
             }
@@ -238,6 +285,37 @@ mod tests {
         assert!(
             (mean_db - expected_db).abs() < 0.1,
             "mean {mean_db:.3} dB vs expected {expected_db:.3} dB"
+        );
+    }
+
+    #[test]
+    fn db10_error_within_ulps() {
+        // PSD_FLOOR(1e-30) 부터 1e30 까지 로그 간격 + 2의 거듭제곱·√2 경계 주변을 촘촘히 본다.
+        let mut worst = 0f64;
+        let mut check = |x: f32| {
+            let want = 10.0 * (x as f64).log10();
+            let ulp = {
+                let w = (want as f32).abs();
+                (f32::from_bits(w.to_bits() + 1) - w) as f64
+            };
+            // 0 dB 근처는 ulp 가 극히 작아 비율이 과장되므로 1e-6 dB 의 절대 여유를 둔다.
+            let err = (db10(x) as f64 - want).abs() / (1.5 * ulp + 1e-6);
+            worst = worst.max(err);
+        };
+        for k in 0..=2_000_000 {
+            check(10f32.powf(-30.0 + 60.0 * k as f32 / 2_000_000.0));
+        }
+        for e in -99..=99 {
+            let b = 2f32.powi(e);
+            for x in [b, b * std::f32::consts::SQRT_2] {
+                for d in -4i32..=4 {
+                    check(f32::from_bits((x.to_bits() as i32 + d) as u32));
+                }
+            }
+        }
+        assert!(
+            worst <= 1.0,
+            "error exceeds 1.5 ulp + 1e-6 dB by factor {worst:.3}"
         );
     }
 

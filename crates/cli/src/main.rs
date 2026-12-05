@@ -179,14 +179,14 @@ fn psd(a: PsdArgs) -> Res<()> {
                 return;
             }
             if let Some(w) = psd_w.as_mut() {
-                let bytes: Vec<u8> = frame.iter().flat_map(|v| v.to_le_bytes()).collect();
+                let bytes: Vec<u8> = frame.db.iter().flat_map(|v| v.to_le_bytes()).collect();
                 if let Err(e) = w.write_all(&bytes) {
                     io_err = Some(e);
                     return;
                 }
             }
             let mut hit = false;
-            det.process(i, frame, |t: Tile| {
+            det.process(i, frame.lin, |t: Tile| {
                 hit = true;
                 detections += 1;
                 if let Some(w) = tiles_w.as_mut()

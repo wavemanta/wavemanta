@@ -117,8 +117,8 @@ fn run_once(
         }
         stft.push(&chunk, |i, frame| {
             // 최적화로 계산이 사라지지 않도록 결과를 싱크에 접는다.
-            checksum += frame[frame.len() / 2] as f64;
-            det.process(i, frame, |t| {
+            checksum += frame.db[frame.db.len() / 2] as f64;
+            det.process(i, frame.lin, |t| {
                 detections += 1;
                 checksum += t.power_db as f64;
             });

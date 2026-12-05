@@ -26,7 +26,7 @@ pub struct Tile {
 
 pub struct Detector {
     cfg: DetectorConfig,
-    sorted: Vec<f32>,
+    sorted: Vec<u32>,
 }
 
 impl Detector {
@@ -43,25 +43,32 @@ impl Detector {
         })
     }
 
-    pub fn process(&mut self, frame: u64, psd_db: &[f32], mut emit: impl FnMut(Tile)) {
-        if psd_db.is_empty() {
+    /// `psd_lin` 은 선형 PSD(음이 아님, fftshift 순서). 바닥·타일 전력은 dB 로 보고한다.
+    /// 중앙값은 단조 변환과 순서가 같으므로 dB 중앙값과 같은 bin 을 고른다.
+    pub fn process(&mut self, frame: u64, psd_lin: &[f32], mut emit: impl FnMut(Tile)) {
+        if psd_lin.is_empty() {
             return;
         }
+        // 음이 아닌 f32 는 비트 패턴(u32)의 대소가 값의 대소와 같다 → 정수 비교로 중앙값을 고른다.
         self.sorted.clear();
-        self.sorted.extend_from_slice(psd_db);
+        self.sorted.extend(psd_lin.iter().map(|v| v.to_bits()));
         let mid = self.sorted.len() / 2;
-        let (_, &mut floor_db, _) = self.sorted.select_nth_unstable_by(mid, f32::total_cmp);
+        let (_, &mut floor_bits, _) = self.sorted.select_nth_unstable(mid);
+        let floor_lin = f32::from_bits(floor_bits);
+        // 비교를 선형 영역에서 한다: mean ≥ floor · 10^(threshold/10)
+        let ratio = 10f32.powf(self.cfg.threshold_db / 10.0);
+        let limit = floor_lin * ratio;
         let g = self.cfg.group_bins;
-        for (t, chunk) in psd_db.chunks(g).enumerate() {
-            let lin: f32 =
-                chunk.iter().map(|&d| 10f32.powf(d / 10.0)).sum::<f32>() / chunk.len() as f32;
-            let power_db = 10.0 * lin.log10();
-            if power_db - floor_db >= self.cfg.threshold_db {
+        let mut floor_db = None;
+        for (t, chunk) in psd_lin.chunks(g).enumerate() {
+            let mean = chunk.iter().sum::<f32>() / chunk.len() as f32;
+            if mean >= limit {
+                let floor_db = *floor_db.get_or_insert_with(|| 10.0 * floor_lin.log10());
                 emit(Tile {
                     frame,
                     bin_start: t * g,
                     bin_end: t * g + chunk.len(),
-                    power_db,
+                    power_db: 10.0 * mean.log10(),
                     floor_db,
                 });
             }
@@ -79,7 +86,7 @@ mod tests {
         let mut s = PsdStft::new(cfg).unwrap();
         let mut d = Detector::new(det).unwrap();
         let mut tiles = Vec::new();
-        s.push(x, |i, f| d.process(i, f, |t| tiles.push(t)));
+        s.push(x, |i, f| d.process(i, f.lin, |t| tiles.push(t)));
         (s.frames_emitted(), tiles)
     }
 
