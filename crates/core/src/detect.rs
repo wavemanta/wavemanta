@@ -43,21 +43,45 @@ impl Detector {
         })
     }
 
-    /// `psd_lin` 은 선형 PSD(음이 아님, fftshift 순서). 바닥·타일 전력은 dB 로 보고한다.
+    /// 프레임 잡음 바닥(선형): bin 선형 PSD 의 중앙값.
+    /// 음이 아닌 f32 는 비트 패턴(u32)의 대소가 값의 대소와 같다 → 정수 비교로 고른다.
     /// 중앙값은 단조 변환과 순서가 같으므로 dB 중앙값과 같은 bin 을 고른다.
-    pub fn process(&mut self, frame: u64, psd_lin: &[f32], mut emit: impl FnMut(Tile)) {
-        if psd_lin.is_empty() {
-            return;
-        }
-        // 음이 아닌 f32 는 비트 패턴(u32)의 대소가 값의 대소와 같다 → 정수 비교로 중앙값을 고른다.
+    pub fn floor_lin(&mut self, psd_lin: &[f32]) -> f32 {
         self.sorted.clear();
         self.sorted.extend(psd_lin.iter().map(|v| v.to_bits()));
         let mid = self.sorted.len() / 2;
         let (_, &mut floor_bits, _) = self.sorted.select_nth_unstable(mid);
-        let floor_lin = f32::from_bits(floor_bits);
+        f32::from_bits(floor_bits)
+    }
+
+    /// 탐지 판정 문턱(선형 배수): tile_mean ≥ floor · threshold_ratio() 이면 탐지.
+    pub fn threshold_ratio(&self) -> f32 {
+        10f32.powf(self.cfg.threshold_db / 10.0)
+    }
+
+    pub fn group_bins(&self) -> usize {
+        self.cfg.group_bins
+    }
+
+    /// 타일별 평균 선형 전력을 `means` 에 채우고 프레임 바닥(선형)을 돌려준다(평가용).
+    pub fn tile_means(&mut self, psd_lin: &[f32], means: &mut Vec<f32>) -> f32 {
+        means.clear();
+        means.extend(
+            psd_lin
+                .chunks(self.cfg.group_bins)
+                .map(|c| c.iter().sum::<f32>() / c.len() as f32),
+        );
+        self.floor_lin(psd_lin)
+    }
+
+    /// `psd_lin` 은 선형 PSD(음이 아님, fftshift 순서). 바닥·타일 전력은 dB 로 보고한다.
+    pub fn process(&mut self, frame: u64, psd_lin: &[f32], mut emit: impl FnMut(Tile)) {
+        if psd_lin.is_empty() {
+            return;
+        }
+        let floor_lin = self.floor_lin(psd_lin);
         // 비교를 선형 영역에서 한다: mean ≥ floor · 10^(threshold/10)
-        let ratio = 10f32.powf(self.cfg.threshold_db / 10.0);
-        let limit = floor_lin * ratio;
+        let limit = floor_lin * self.threshold_ratio();
         let g = self.cfg.group_bins;
         let mut floor_db = None;
         for (t, chunk) in psd_lin.chunks(g).enumerate() {

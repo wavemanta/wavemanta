@@ -17,7 +17,7 @@ Every unverified claim lives here with how it will be checked. Status values:
 |---|---|---|---|
 | D1 | RFUAV raw clips are usable for V0.1 | Download one clip, verify sha256, extract `.rar`, parse `.xml` | verified 2026-12-05 on YUNZHUO H16 (sha256 match, `bsdtar` extracts RAR, XML parsed, units Hz). `ScaleFactor` meaning still open |
 | D2 | RFUAV results do not generalize to dense urban conditions | Stated in every report (high SNR, single emitter, mostly controllers, no background recordings) | verified (by dataset description) |
-| D3 | Python reference code may already run in native/GPU libraries | Profile RFUAV's pipeline before claiming porting gains | open |
+| D3 | Python reference code may already run in native/GPU libraries | Profile RFUAV's pipeline before claiming porting gains | verified 2026-12-05: RFUAV's STFT step already runs in SciPy's native FFT, single core, 0.60× real time at 100 MS/s with ~3 GB RSS; WaveManta is ~2.7× faster with 70 MB on a comparable (not identical) workload. Porting gain is real but moderate, not orders of magnitude |
 | D4 | Ground-truth sources for position/velocity/heading exist | Candidates: ADS-B/MLAT logs bundled with passive-radar recordings (aircraft as proxy targets), Remote ID broadcasts from authorized flights | open |
 | D5 | NIST SEA-DATA covers long-term urban-relevant bands | Confirm bands, duration, sites, terms | open |
 | D6 | Disk budget allows the working set | 172 GB free; RFUAV is 70.3 GB compressed, larger extracted. Download per clip only | verified (2026-12-04) |
