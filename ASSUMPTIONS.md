@@ -9,7 +9,7 @@ Every unverified claim lives here with how it will be checked. Status values:
 |---|---|---|---|---|
 | H1 | A temporal RF baseline (time of day, persistence) separates meaningful change from routine variation better than a static baseline | V0.3 on long-term public environment data, same detector, same data | No improvement over a static baseline (including a VectorWarp-style stationary-clutter map) under a pre-registered metric | open |
 | H2 | RF Delta helps sense aircraft that do not transmit | Requires reflection-type recordings with ground truth (see H4) | No public or authorized data exists to test it within the gate → reported as "untestable", not as success | open |
-| H3 | A native implementation gives a measurable advantage over existing native engines on the chosen workload | Benchmark contract vs. GNU Radio / VectorWarp on identical workloads | No advantage on throughput, latency, resource use or correctness → re-examine the reason to build a new engine | open |
+| H3 | A native implementation gives a measurable advantage over existing native engines on the chosen workload | Benchmark contract vs. GNU Radio / VectorWarp on identical workloads | No advantage on throughput, latency, resource use or correctness → re-examine the reason to build a new engine | open — first evidence 2026-12-05: on the V0.1 STFT/PSD workload WaveManta (1 core) is ~1.4× faster than an untuned GNU Radio 3.10 flowgraph using ~7 cores, same correctness (`docs/benchmarks/results/2026-12-05-v0.2-gnuradio-stft.md`). Not yet vs. a tuned flowgraph or VectorWarp |
 
 ## Data and environment assumptions
 
