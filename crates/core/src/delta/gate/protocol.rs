@@ -998,18 +998,10 @@ fn eval_core(p: &Prologue, opts: &GateOptions, tuned: &Tuned) -> Result<GateRepo
         Scale::Q95 => 2,
         Scale::Mad | Scale::Floor => 0,
     };
-    let (ev_labels, ev_cuts) = secondary::label_scored_events(
+    let s6_json = secondary::s6_or_undefined(
         g,
         &eval_prep.schedules,
-        snr.len(),
-        &eval_prep.nref,
-        &eval_prep.fit.sig_b0[sigma_idx],
-        arms[0].scored,
-    )?;
-    let s6_json = secondary::s6_json(
         &arms,
-        &ev_labels,
-        &ev_cuts,
         &eval_prep.nref,
         &eval_prep.fit.sig_b0[sigma_idx],
         sel_b0.scale().name(),

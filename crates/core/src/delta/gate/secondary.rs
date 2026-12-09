@@ -424,6 +424,43 @@ pub fn s6_json(
     })
 }
 
+/// S6 전체(사건 등급 부여와 분해). 탐색적 지표이므로 실패해도 평가를 멈추지 않고 미정의로 보고한다.
+/// 평가는 한 번만 돌리는 실행이라, 판정에 쓰지 않는 지표가 주 결과의 출력을 막아서는 안 된다.
+#[allow(clippy::too_many_arguments)]
+pub fn s6_or_undefined(
+    g: &Grid,
+    schedules: &[Schedule],
+    arms: &[Arm],
+    nref: &[f64],
+    sigma: &[f64],
+    sigma_scale: &str,
+    snr_db: &[f64],
+    alpha: f64,
+) -> Value {
+    let run = || -> Result<Value, String> {
+        let first = arms.first().ok_or("S6: no baselines")?;
+        let (labels, cuts) =
+            label_scored_events(g, schedules, snr_db.len(), nref, sigma, first.scored)?;
+        if let Some(a) = arms.iter().find(|a| a.scored.events.len() != labels.len()) {
+            return Err(format!(
+                "S6: baseline {} has a different event list",
+                a.name
+            ));
+        }
+        Ok(s6_json(
+            arms,
+            &labels,
+            &cuts,
+            nref,
+            sigma,
+            sigma_scale,
+            snr_db,
+            alpha,
+        ))
+    };
+    run().unwrap_or_else(|e| json!({"defined": false, "error": e}))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -632,6 +669,28 @@ mod tests {
             seen[j] = true;
         }
         assert!(seen.iter().all(|&b| b), "every channel should hold events");
+    }
+
+    #[test]
+    fn s6_failure_is_reported_as_undefined_and_does_not_stop_the_evaluation() {
+        use crate::delta::gate::baselines::Fit;
+        let g = channel_grid(2, [1.0; 3], |_, j| 3.0 * j as f64);
+        let nref = g.n_ref(g.day_frames(0)).unwrap();
+        let sigma = Fit::new(&g, 0..1).unwrap().sig_b0[0].clone();
+        let sch = Schedule::build(&g, 1..2, 5, &nref).unwrap();
+        assert!(!sch.events.is_empty());
+        // 채점 결과에 사건이 없어 일정과 맞지 않는다: 오류로 끝나지 않고 미정의 보고가 나온다
+        let empty = Scored::new(Vec::new(), Vec::new(), 1).unwrap();
+        let arms = [Arm {
+            name: "B0-static",
+            method: "fixture".into(),
+            scored: &empty,
+            tau: 0.0,
+        }];
+        let v = s6_or_undefined(&g, &[sch], &arms, &nref, &sigma, "mad", &[0.0], 1e-3);
+        assert_eq!(v["defined"], false);
+        let err = v["error"].as_str().unwrap();
+        assert!(err.contains("does not match the schedule order"), "{err}");
     }
 
     #[test]

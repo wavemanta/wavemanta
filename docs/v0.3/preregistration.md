@@ -676,6 +676,11 @@ Drawback: a single `α`. Secondary S4 reports other values.
 | S9 | Evaluation-window maximum as comparator: `M_T* − max(M_B0static, M_B0clutter)`, with the maximum taken inside each replicate. Biased against H1 (the maximum of two noisy values is biased upward); reported, not used for the decision |
 | S10 | Interval sensitivity: moving-block bootstrap with 3-day blocks, and with 7-day blocks when `L_ev ≥ 28` |
 
+The table leaves some details of S4, S6, S8 and S9 open: the settings S8
+inherits, the two arms of S9, the event classes and bin edges of S6, and that
+S4 and S6 are point estimates. They are fixed in `docs/v0.3/harness.md`,
+Section 9.10, at the frozen commit. None of them has decision power.
+
 ## 8. Analysis
 
 ### 8.1 Effect and confidence interval
@@ -986,6 +991,7 @@ no code copied.
 | 2026-12-09 | 0.4-draft | Channelized injection is defined on tile powers, not on single visits (Section 4.1) | The series format stores tile powers. Not motivated by any result; made after the discarded run below was known | No | Agent (Claude Code, coordinating session); not approved |
 | 2026-12-09 | 0.4-draft | Harness-enforced order with tuning record and freeze record (Section 0, item 7; P5 applied) | An unplanned gate run happened without it (inspection log below) | No | Agent (Claude Code, coordinating session); not approved |
 | 2026-12-09 | 0.4-draft | Section 0, item 7: the evaluation input is tied to the tuning input by an input fingerprint; schedules are separate files hashed in the freeze record | A hash of the whole input cannot be recorded at the freeze, because the file with evaluation values must not exist yet. Found while checking the stage split; no result motivated it | No | Agent (Claude Code, coordinating session); not approved |
+| 2026-12-09 | 0.4-draft | Section 7.2: open details of S4, S6, S8 and S9 are fixed by reference to the harness document | These metrics were not implemented yet; they were written before any tuning on the real data and tested on synthetic input only | No | Agent (Claude Code, coordinating session); not approved |
 
 ## Pre-freeze inspection log
 
