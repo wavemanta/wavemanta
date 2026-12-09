@@ -9,6 +9,7 @@
 
 pub mod baseline;
 pub mod eval;
+pub mod gate;
 pub mod inject;
 pub mod metrics;
 pub mod rng;

@@ -443,3 +443,169 @@ Scenario tests:
 ```bash
 cargo test -p wavemanta-core --test delta_scenarios
 ```
+
+## 9. Draft 0.3 gate (`delta-gate`): implementation and first comparison
+
+This section covers the new `crates/core/src/delta/gate/` module, which implements the draft-0.3 pre-registration (`docs/v0.3/preregistration.md`). The 0.2 path in sections 1–8 (`delta-eval`, `delta/eval.rs`) is unchanged. The preregistration document itself was not edited. Thresholds, grids and criteria were not changed in response to any result below.
+
+### 9.1 Scope
+
+Implemented (with known-answer tests, section 9.3):
+
+- Split and allocation (§3): anchor at the first local midnight, `L_ev = min(28, A−36)`, `L_tr = min(56, A−1−L_ev)`, gap of one day, rolling inner folds `K = min(3, floor((L_tr−28)/7))` (needs `L_tr ≥ 35`).
+- Scores and σ estimators (§5.0–5.2): `z = (x−μ)/max(σ, 0.1 dB)`; `mad`, `q90`, `q95`, `floor` (`max(σ_mad own, σ_mad B0)`).
+- Baselines (§5.3–5.5): B0-static, B0-clutter (leaky streak map per frequency tile, mask if the neighbourhood evidence reaches P), T1 (hour × weekday/weekend cells with ≥4 qualifying days, pooled-hour fallback, then B0), T2 (exponentially weighted lower quantile on a 0.05 dB Fenwick histogram, admission with exclusion when the exclusion fraction is below 0.5, warm-up of 30 admitted samples), T3-hybrid (`μ_T1 + δ`, weighted lower median of residuals).
+- Grids and selection: B0 3, T1 4, T2/T3 60, B0-clutter 45 configurations, all scored on inner folds. `T*` is chosen among the temporal baselines, `S*` among B0-static, B0-clutter and the scale grid. Ties go to the first maximum; NaN ranks lowest.
+- Injection (§6): one event per local hour per scored day, log-uniform duration, bandwidth in {1, 2, 4, 8} tiles, amplitude `10^(s/10)·N_ref,e`, core tiles where coverage ≥ 0.5, SNR-grid check (±5 dB shifts, at most 3 per direction).
+- Primary metric M at α = 1e-3 (§7.1): τ is the smallest observed clean score whose weighted count above it is ≤ αW; M is the mean over SNR of the day-weighted event recall.
+- Secondary metrics: S1 (realised FAR), S2 (hourly FAR dispersion V), S3 (training-calibrated τ, section 9.7), S5 (differences to `S*`), S7 (diagnostics), S10 (moving-block bootstrap sensitivity, section 9.7).
+- Day-block bootstrap (§8.1): B = 10,000, stratified weekday/weekend (unstratified if a stratum has fewer than 5 days), same weights for all baselines, percentile 95% intervals, per-replicate seed `20261205 + r`.
+- Decision (§8.2): PASS if `L > 0` and `Δ̂ ≥ 0.05`; KILL if `U < 0.05`; otherwise INCONCLUSIVE; NOT EVALUABLE on the §2.1/§3 checks.
+
+Not implemented (reported in the JSON `not_implemented` field):
+
+- S4 (M at α = 1e-4 and 1e-2), S6 (exploratory breakdowns of R(s)), S8 (B0-clutter with VectorWarp's literal constants), S9 (evaluation-window maximum comparator).
+- §8.3 replication after INCONCLUSIVE.
+- §0 freeze procedure, sha256 records and harness blinding (P5).
+- §4 time groups with n_t > 1 (not needed: the frame period here is 300 s).
+- §2.1 real-dataset eligibility checks, §2.3 band and site selection (single synthetic site), holiday calendar for T1 and the validity rule (weekends only).
+
+### 9.2 Interpretation list
+
+These are my readings where the draft leaves room. Each one can change the numbers.
+
+1. **Inner fold count.** `K = min(3, floor((L_tr−28)/7))`, with `L_tr ≥ 35`. An earlier version used `(L_tr−27)/7` and a threshold of 34; that was an off-by-one error, corrected before any run.
+2. **Inner fold windows.** For fold m, the validation window is `[L_tr−7m, L_tr−7m+7)` and the fit window is `[0, L_tr−7m−1)`. Outer evaluation starts after the gap day.
+3. **Valid day.** A day counts when at least 50% of its frames are valid on the bins that count. A tile is valid with at least 50% of its bins finite. y is the mean of linear power over valid bins, and x = 10·log10(y).
+4. **Tile grid.** `n_f = 16` when `N_bins ≥ 512`, else `max(1, floor(N/32))`. The 256-bin scenarios therefore use 32 tiles of 8 bins.
+5. **Floor.** `floor = max(σ_mad own, σ_mad B0)`, where σ_mad B0 is the B0-static estimate on the same fit window.
+6. **Cell validity for T1.** A cell is an hour × weekday/weekend pair, and a day qualifies for an hour when it has ≥ 50% valid frames in that hour. Cells with fewer than 4 qualifying days fall back to the pooled hour, then to B0.
+7. **T2 exclusion.** Samples with z ≥ τ_excl are excluded from the histogram only while the exclusion fraction is below 0.5. Above that, all samples are admitted.
+8. **T3 location.** μ = μ_T1 + δ, where δ is the weighted lower median of residuals `x − μ_T1` on the same fit window. σ is σ_T1 under its own scale.
+9. **B0-clutter neighbourhood.** Tile j uses neighbours j−1, j, j+1, the learning threshold is `z0 ≥ τ_learn`, and P = clamp(round(P_time/Δt), 2, 65535). Masked tiles get z = −∞ but stay in the denominator.
+10. **Injection tile contribution.** A tile's contribution is `ovt · mean_valid(ovf)`. An event is dropped when fewer than 50% of its core tiles are valid or its start day is invalid.
+11. **Metric tie handling.** τ is an observed clean score. Weighted counts use the day weights from the bootstrap draw.
+12. **S10 block lengths.** The draft gives no block length, so I used 3 days, and 7 days when the evaluation window has at least 28 days. Both are reported.
+13. **S3 calibration.** S3 takes the configuration selected in inner folds, fits it on the first inner fold's fit window, and sets τ from the clean scores of that fold's validation days at α = 1e-3. The threshold is then applied unchanged to the evaluation window. I read "training calibration" this way; the draft's wording on this point is not explicit.
+14. **Null-control tolerance.** The null control asserts |Δ̂| < δ_min/5 and not PASS. The first version also required the CI to contain 0; that was my expectation, not the request, and it failed on the small grid (section 9.5).
+15. **Synthetic data.** All numbers use `delta-synth` output with the stated flags. No real data were downloaded or used.
+
+### 9.3 Known-answer tests
+
+Unit tests (`cargo test -p wavemanta-core --lib gate::`, 37 tests) and integration tests (`crates/core/tests/gate_protocol.rs`). Main known-answer cases:
+
+- Estimators on 1..10: μ = 5, mad = 2·1.4826, q90 = 9, q95 = 10 (`baselines`).
+- Clutter learn/mask/decay on hand-computed frames: masked for k = 2..11, unmasked at k = 12 with L = 4 (`baselines`).
+- Quantile definition against brute force, rescaling and grid round-trip (`quant`).
+- Allocation for A = 50, 64, ≥85; inner-fold count and positions for L_tr = 35, 40, 56 (`window`).
+- Tile means, a missing row, half-valid groups, N_ref lower median (`grid`).
+- Injected tile equals `10·log10(1 + 10^(s/10)·N_ref,e)` for a fully covered tile; invalid-day drop (`schedule`).
+- τ = 990 for 0..999 at α = 0.01; ties [1, 1, 1, 2] give 2; weights give 90 and 190; event recall 0.5 and 1.0 give M = 0.75 (`scoring`).
+- `point_at` with τ = 2.5 on 0..4 gives FAR = 0.4, and matches `point` at the same threshold (`scoring`).
+- Stratified counts (7 weekday, 5 weekend), small-stratum fallback, percentile intervals, moving-block weights (b = n gives all ones; sums equal n) (`bootstrap`).
+- Decision table: PASS for (0.06, 0.02, 0.09); INCONCLUSIVE for (0.06, −0.01, 0.09) (`protocol`).
+- Integration: 30 days gives NOT EVALUABLE; a 64-day allocation and inner-fold check; B0-static on N(0, 1) dB noise with injections gives FAR ≤ α, recall at 20 dB above 0.9, recall at −10 dB below 0.3, monotone recall (`gate_protocol`).
+- Controls (release only, `--ignored`): null and positive, described in section 9.5.
+
+### 9.4 Comparison: scenarios A–D, seeds 7–11
+
+Settings: `delta-synth --days 64` with the seed, 256 bins, 300 s frames, 32 tiles, `delta-gate` with α = 1e-3 and 10,000 replicates, release build. Scenario flags are given in the reproduce block (9.9). Intervals are the 95% day-block percentile intervals. Mean M over the five seeds, with the range in parentheses.
+
+| scenario | outcome (5 seeds) | M B0-static | M T1-diurnal | M T2-recent | M T3-hybrid | M B0-clutter | Δ̂ range (CI low; CI high) |
+|---|---|---|---|---|---|---|---|
+| A | KILL ×5 | 0.325 (0.285–0.352) | 0.188 (0.146–0.207) | 0.170 (0.153–0.193) | 0.184 (0.145–0.202) | 0.159 (0.115–0.209) | −0.188 to −0.106 (−0.198; −0.086) |
+| B | KILL ×5 | 0.343 (0.298–0.370) | 0.246 (0.218–0.270) | 0.171 (0.153–0.194) | 0.244 (0.218–0.268) | 0.173 (0.132–0.228) | −0.137 to −0.057 (−0.147; −0.033) |
+| C | KILL ×5 | 0.331 (0.285–0.347) | 0.299 (0.257–0.327) | 0.178 (0.150–0.214) | 0.294 (0.248–0.316) | 0.159 (0.113–0.213) | −0.095 to −0.003 (−0.113; +0.021) |
+| D | KILL ×5 | 0.459 (0.426–0.501) | 0.309 (0.260–0.340) | 0.230 (0.216–0.238) | 0.304 (0.255–0.331) | 0.168 (0.143–0.194) | −0.167 to −0.132 (−0.205; −0.102) |
+
+Configurations selected in inner folds and per-seed `T* − S*`:
+
+| scenario | T* chosen (by seed) | S* chosen | per-seed Δ̂ [CI 95%] |
+|---|---|---|---|
+| A | T3-hybrid ×2, T1-diurnal ×3 | B0-static q95 ×5 | s7 −0.106 [−0.123, −0.086]; s8 −0.188 [−0.198, −0.168]; s9 −0.154 [−0.173, −0.131]; s10 −0.120 [−0.137, −0.105]; s11 −0.126 [−0.136, −0.116] |
+| B | T1-diurnal ×4, T3-hybrid ×1 | B0-static q95 ×5 | s7 −0.057 [−0.075, −0.033]; s8 −0.076 [−0.095, −0.060]; s9 −0.110 [−0.137, −0.095]; s10 −0.111 [−0.138, −0.086]; s11 −0.137 [−0.147, −0.112] |
+| C | T1-diurnal ×4, T3-hybrid ×1 | B0-static q95 ×5 | s7 −0.003 [−0.017, +0.010]; s8 −0.028 [−0.046, −0.011]; s9 −0.034 [−0.065, −0.018]; s10 −0.010 [−0.050, +0.021]; s11 −0.095 [−0.113, −0.079] |
+| D | T1-diurnal ×5 | B0-static q95 ×5 | s7 −0.149 [−0.160, −0.138]; s8 −0.167 [−0.205, −0.136]; s9 −0.135 [−0.166, −0.117]; s10 −0.132 [−0.170, −0.102]; s11 −0.166 [−0.181, −0.148] |
+
+Result, stated plainly: **none of the 20 scenario runs gives PASS.** Every run is KILL, because the upper interval bound is below δ_min = 0.05. In scenario C, two seeds have intervals that include 0, but the decision rule still returns KILL.
+
+In all four scenarios, `S*` is B0-static with q95 (every seed), and B0 q95 has a higher five-seed mean M than every temporal baseline. That holds even in A and C, which have a daily cycle: at α = 1e-3 in this generator, the temporal baselines do not beat B0 on M. I have not diagnosed the cause. Section 9.5 shows the positive control does reach PASS, so the decision rule is not stuck at KILL; section 9.6 diagnoses the D gap.
+
+S10 (moving-block bootstrap, blocks 3 and 7 days): the outcome is the same as the primary stratified bootstrap in all 20 runs × 2 block lengths (0 changes).
+
+### 9.5 Controls: expectations recorded before the run
+
+Expectations were written down before the runs. Results follow.
+
+| control | expectation (written first) | result | met? |
+|---|---|---|---|
+| Null N: no diurnal cycle, no intermittent channels, no occupancy, no drift (seed 7, 256 bins, 64 days) | |Δ̂| far below δ_min; not PASS (the CI may or may not contain 0) | Δ̂ = −0.0009, CI [−0.0027, +0.0007], KILL | yes |
+| Null N, small grid (128 bins, 15 min, integration test) | same | Δ̂ = −0.0035, CI [−0.0064, −0.0004], KILL | yes, but the CI excludes 0 |
+| Positive P: sharp daily level change only (+10 dB, sharpness 4), no intermittent channels, occupancy or drift (seed 7, 256 bins, 64 days) | PASS | Δ̂ = +0.127, CI [+0.121, +0.136], PASS (T* T3-hybrid H = 48 h, S* B0-static mad) | yes |
+| Positive P, small grid (integration test) | PASS | PASS | yes |
+
+Notes on the controls:
+
+- My first null assertion required the CI to contain 0. The small-grid run excluded 0 slightly, and the test failed. I did not change the gate. I changed the test to the criterion the request actually specified (|Δ̂| well below δ_min, not PASS), and recorded the failed version here.
+- The controls were run on one seed (7). They are not a sweep.
+- The positive control shows that the decision path can return PASS with this generator. The scenario results in 9.4 are therefore not a fault in the rule.
+
+### 9.6 Diagnosis of the D gap
+
+Two facts about the generator, both checked in `crates/core/src/delta/synth.rs`:
+
+- **D has no daily cycle at all.** With `diurnal_strength = 0`, `activity()` is constant. The busy-band rise is `diurnal_rise_db · activity`, so it is constant too. D is therefore "constant busy-band offset plus intermittent channels", not "sharp daily rise plus intermittent channels". My earlier description of D as including a daily rise was wrong. I kept the scenario flags as they were in the sweep and did not edit the scenario.
+- **D and D0 are a paired comparison.** Each generator component draws from its own RNG stream, and the burst stream is consumed only per channel. Switching `--intermittent-channels` off therefore leaves the noise, occupancy and missing-row draws identical.
+
+Paired comparison on seed 7 (same grid, same flags except the intermittent switch):
+
+| run | intermittent channels | T* | S* | Δ̂ [CI] | M B0-static | M T1-diurnal | gap (B0 − T1) |
+|---|---|---|---|---|---|---|---|
+| D_s7 | 8 channels, default rate 6/day | T1 q95 | B0 q95 | −0.149 [−0.160, −0.138] | 0.438 | 0.289 | +0.149 |
+| D0_s7 | off | T1 floor | B0 q95 | −0.013 [−0.020, +0.0005] | 0.656 | 0.644 | +0.012 |
+
+Removing the intermittent channels removes about 91% of the Δ̂ gap (−0.149 → −0.013). The reading that intermittent channels account for most of D's gap is supported. One caveat: `T*` also changes from T1 q95 to T1 floor between the two runs, so part of the Δ̂ change comes from the selected scale and not only the gap in M.
+
+Dose check (added to test the mechanism, not in the request). Per-channel duty ≈ rate × 12.5 min / 1440 min. Expectation, written before the runs: if the q95 tail is the mechanism, the B0 − T1 gap should be near zero at about 1% duty, largest near the 5% quantile boundary, and smaller again near 21%.
+
+| rate/day per channel | duty | M B0-static | M T1-diurnal | gap (B0 − T1) | Δ̂ [CI] | outcome |
+|---|---|---|---|---|---|---|
+| 1.5 | ≈ 1.3% | 0.278 | 0.296 | −0.018 | +0.012 [−0.028, +0.023] | KILL |
+| 6 (D) | ≈ 5.2% | 0.438 | 0.289 | +0.149 | −0.149 [−0.160, −0.138] | KILL |
+| 24 | ≈ 20.8% | 0.502 | 0.477 | +0.025 | −0.003 [−0.012, +0.004] | KILL |
+
+The prediction matched qualitatively: the gap is about zero at 1%, peaks near 5%, and shrinks at 21%. Two cautions:
+
+- B0 itself is not monotone in duty (M 0.278 → 0.438 → 0.502), so the gap reflects both baselines moving.
+- Only seed 7 was run for this check.
+
+Status of the hypothesis: the data are consistent with "T1's per-cell q95 is unstable when bursts make up about 5% of samples", but I have not isolated the mechanism. The likely candidate is per-cell sample size combined with a burst share sitting at the q95 boundary. A direct test would need either a per-cell sample-size manipulation or a change to the method, and neither was run here.
+
+### 9.7 S3 and S10
+
+- **S3 (training-calibrated τ).** The τ fixed on the first inner fold's validation days gives an evaluation FAR above α = 1e-3 in 61 of the 100 (baseline, run) pairs. The worst cases: D0 seed 7, B0-static at 0.016; A seed 8, B0-static at 0.0049. Realised FAR under the oracle threshold stays near α (primary metric M). So the deployable calibration does not hold the FAR target at this sample size. I have not verified the cause; the likely one is that a validation window of about 7 days gives too few clean samples to resolve a tail at 1e-3.
+- **S10 (moving-block bootstrap).** Block 3 and block 7 give the same decision as the primary stratified bootstrap in all 20 runs (0 changes). The intervals are slightly wider with block 3 in most runs.
+
+### 9.8 Runtime
+
+Measured on this Mac (macOS 25.6, release build, `delta-gate`, 10,000 replicates, internal threads):
+
+- Per run (stage timings from the JSON): grid 0.02 s, SNR-grid check 0.04 s, tuning 19 s (172 configurations), evaluation scoring 6.6 s, bootstrap 1.6 s; total 31–43 s (mean ≈ 38 s).
+- Full sweep: 20 scenario runs took 12 min 45 s wall time in the foreground, including `delta-synth`. Three control runs took about 1 min 50 s.
+- Debug-build tests: the gate unit tests run in under a second. The release-only control tests take about 20 s.
+
+### 9.9 Reproduce
+
+```bash
+cargo build --release -p wavemanta-cli
+B=target/release/wavemanta
+# scenario flags (section 4):
+#   A: none
+#   B: --diurnal-strength 0 --weekend-factor 1
+#   C: --busy-p 0:0 --diurnal-rise-db 10 --diurnal-sharpness 4
+#   D: C flags + --diurnal-strength 0 --weekend-factor 1
+$B delta-synth --out D_s7.wmpsd --seed 7 --days 64 --busy-p 0:0 --diurnal-rise-db 10 --diurnal-sharpness 4 --diurnal-strength 0 --weekend-factor 1
+$B delta-gate --input D_s7.wmpsd --out D_s7.json
+# controls (release only):
+cargo test --release -p wavemanta-core --test gate_protocol -- --ignored
+```

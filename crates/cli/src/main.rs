@@ -4,6 +4,7 @@
 //! - `psd`  : IQ 파일 → PSD(dB) 프레임 + 탐지 타일, 요약은 stdout JSON
 //! - `delta-synth`: 결정적 합성 장기 PSD 시계열(.wmpsd) 생성(V0.3 하네스 검증용)
 //! - `delta-eval` : 장기 PSD 시계열에서 기준선 비교(RF Delta H1 프로토콜), 보고는 stdout JSON
+//! - `delta-gate` : 사전등록 draft 0.3 판정 프로토콜 전체(튜닝·SNR 점검·부트스트랩·판정), 보고는 stdout JSON
 //!
 //! 출력 문구는 영어(공개 CLI), 주석은 한국어.
 
@@ -47,6 +48,8 @@ enum Cmd {
     DeltaSynth(Box<DeltaSynthArgs>),
     /// Compare RF baselines on a long-term PSD time series with injected synthetic emitters.
     DeltaEval(Box<DeltaEvalArgs>),
+    /// Run the pre-registered H1 gate protocol (docs/v0.3/preregistration.md) on a long-term PSD series.
+    DeltaGate(Box<DeltaGateArgs>),
 }
 
 /// MIN:MAX 쌍 인자.
@@ -158,6 +161,25 @@ struct DeltaSynthArgs {
     /// Store linear power instead of dB.
     #[arg(long)]
     linear: bool,
+}
+
+#[derive(Args)]
+struct DeltaGateArgs {
+    /// Long-term PSD series (.wmpsd, docs/v0.3/harness.md).
+    #[arg(long)]
+    input: PathBuf,
+    /// Also write the full report as pretty-printed JSON.
+    #[arg(long)]
+    out: Option<PathBuf>,
+    /// Per-tile false-alarm rate of the primary metric (Section 7.1).
+    #[arg(long, default_value_t = wavemanta_core::delta::gate::protocol::ALPHA)]
+    alpha: f64,
+    /// Day-block bootstrap replicates (Section 8.1).
+    #[arg(long, default_value_t = wavemanta_core::delta::gate::protocol::BOOT_REPS)]
+    bootstrap: usize,
+    /// Worker threads (default: available parallelism).
+    #[arg(long)]
+    threads: Option<usize>,
 }
 
 #[derive(Args)]
@@ -629,6 +651,27 @@ fn delta_synth(a: DeltaSynthArgs) -> Res<()> {
     Ok(())
 }
 
+fn delta_gate(a: DeltaGateArgs) -> Res<()> {
+    use wavemanta_core::delta::gate::protocol::{self, GateOptions};
+    let s = PsdSeries::load(&a.input)?;
+    let mut opts = GateOptions {
+        alpha: a.alpha,
+        reps: a.bootstrap,
+        ..GateOptions::default()
+    };
+    if let Some(t) = a.threads {
+        opts.threads = t.max(1);
+    }
+    let report = protocol::run(&s, &opts)?;
+    let mut v = report.json;
+    v["input"] = serde_json::json!(a.input.display().to_string());
+    if let Some(p) = &a.out {
+        std::fs::write(p, serde_json::to_string_pretty(&v)?)?;
+    }
+    println!("{v}");
+    Ok(())
+}
+
 fn delta_eval(a: DeltaEvalArgs) -> Res<()> {
     let s = PsdSeries::load(&a.input)?;
     let cfg = EvalConfig {
@@ -702,6 +745,7 @@ fn main() -> ExitCode {
         Cmd::SnrSweep(a) => snr_sweep(a),
         Cmd::DeltaSynth(a) => delta_synth(*a),
         Cmd::DeltaEval(a) => delta_eval(*a),
+        Cmd::DeltaGate(a) => delta_gate(*a),
     };
     match r {
         Ok(()) => ExitCode::SUCCESS,
