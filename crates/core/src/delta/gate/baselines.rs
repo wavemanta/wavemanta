@@ -541,6 +541,19 @@ pub fn run_z_stats(
     }
 }
 
+/// §5.4 재평가 시점: 프레임 k 가 새 재평가 구간(`floor(t_k / period)` 가 바뀐 첫 프레임)이면 true.
+/// 그 프레임 직전에 받아들인 표본만으로 스냅샷을 찍는다. 프레임 시각이 period 의 배수가 아니어도 구간마다 정확히 한 번 찍힌다.
+pub fn reeval_snapshot_frames(frame_ts: &[i64], period_ms: i64) -> Vec<bool> {
+    let mut out = Vec::with_capacity(frame_ts.len());
+    let mut last = i64::MIN;
+    for &t in frame_ts {
+        let idx = t.div_euclid(period_ms);
+        out.push(idx != last);
+        last = idx;
+    }
+    out
+}
+
 /// T2 (`hybrid = false`) 와 T3 (`hybrid = true`) 의 순차 갱신.
 #[allow(clippy::too_many_arguments, clippy::needless_range_loop)]
 fn run_recent(
@@ -563,6 +576,7 @@ fn run_recent(
     // §5.4: 재평가 시점 t_r = UTC 정렬 배수 max(Δt_tile, 60 s). 시점 사이의 프레임은 가장 최근 시점의 값을 쓴다.
     // 시점 값은 t_r 이전에 받아들인 표본으로만 정한다(시점 프레임의 표본은 아직 들어가지 않았다).
     let period_ms = g.dt_ms.max(REEVAL_MIN_MS);
+    let snap_at = reeval_snapshot_frames(&g.frame_ts[..end], period_ms);
     let mut warm_snap = vec![false; jn];
     let mut mu_snap = vec![0.0f64; jn];
     let mut sig_snap = vec![0.0f64; jn];
@@ -582,7 +596,7 @@ fn run_recent(
             t_ref = t;
             expo = 0.0;
         }
-        if t_ms.rem_euclid(period_ms) == 0 {
+        if snap_at[k] {
             for j in 0..jn {
                 let st = &hist[j];
                 warm_snap[j] = st.n_adm >= WARMUP_SAMPLES;
@@ -820,5 +834,24 @@ mod review_fixes {
             "frame 62 must keep the instant-60 snapshot, got {}",
             z[62 * jn]
         );
+    }
+
+    #[test]
+    fn reeval_snapshot_fires_once_per_period_even_when_dt_does_not_divide_period() {
+        // Δt = 40 s, 재평가 구간 60 s: 프레임 시각 0,40,80,120,160,200,240 s.
+        // 구간 인덱스 0,0,1,2,2,3,4 → 스냅샷은 0 s, 80 s, 120 s, 200 s, 240 s 프레임에서 찍는다.
+        let frames: Vec<i64> = (0..7).map(|k| k * 40_000).collect();
+        let snap = reeval_snapshot_frames(&frames, 60_000);
+        assert_eq!(snap, vec![true, false, true, true, false, true, true]);
+        // Δt = 20 s 와 구간 60 s 는 배수 관계: 구간마다 한 번
+        let frames: Vec<i64> = (0..10).map(|k| k * 20_000).collect();
+        let snap = reeval_snapshot_frames(&frames, 60_000);
+        let hits: Vec<usize> = snap
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| **b)
+            .map(|(k, _)| k)
+            .collect();
+        assert_eq!(hits, vec![0, 3, 6, 9]);
     }
 }
