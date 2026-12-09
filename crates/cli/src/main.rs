@@ -50,6 +50,12 @@ enum Cmd {
     DeltaEval(Box<DeltaEvalArgs>),
     /// Run the pre-registered H1 gate protocol (docs/v0.3/preregistration.md) on a long-term PSD series.
     DeltaGate(Box<DeltaGateArgs>),
+    /// Tuning stage (pre-registration 0.7): training and gap windows only. Refuses evaluation values.
+    DeltaTune(Box<DeltaTuneArgs>),
+    /// Freeze record: hashes of the pre-registration, tuning record and schedules, plus the commit.
+    DeltaFreeze(Box<DeltaFreezeArgs>),
+    /// Evaluation stage: refuses without a matching freeze record; takes selections from the tuning record.
+    DeltaEvaluate(Box<DeltaEvaluateArgs>),
     /// NIST mds2-2553 channel visit series (tar.gz CSV stream on stdin) -> .wmpsd (draft 0.4 §4.1).
     DeltaAdaptNist(Box<DeltaAdaptNistArgs>),
 }
@@ -189,6 +195,74 @@ struct DeltaGateArgs {
     /// for T1 cells, the validity rule and the bootstrap strata (§2.2).
     #[arg(long)]
     holidays: Option<PathBuf>,
+}
+
+#[derive(Args)]
+struct GateCommonArgs {
+    /// Long-term PSD series (.wmpsd).
+    #[arg(long)]
+    input: PathBuf,
+    /// Pre-registration file (hashed into the records).
+    #[arg(long)]
+    prereg: PathBuf,
+    /// Public holidays, one YYYY-MM-DD per line (`#` comments).
+    #[arg(long)]
+    holidays: Option<PathBuf>,
+    /// Quantization step of the stored values, dB (Section 5.0).
+    #[arg(long, default_value_t = 0.0)]
+    quant_step_db: f64,
+    /// Per-tile false-alarm rate (Section 7.1). Must match the tuning record at evaluation.
+    #[arg(long, default_value_t = wavemanta_core::delta::gate::protocol::ALPHA)]
+    alpha: f64,
+    /// Day-block bootstrap replicates (Section 8.1). Must match the tuning record at evaluation.
+    #[arg(long, default_value_t = wavemanta_core::delta::gate::protocol::BOOT_REPS)]
+    bootstrap: usize,
+    /// Worker threads (default: available parallelism).
+    #[arg(long)]
+    threads: Option<usize>,
+}
+
+#[derive(Args)]
+struct DeltaTuneArgs {
+    #[command(flatten)]
+    common: GateCommonArgs,
+    /// Output directory: `tuning.json` and `schedules.json` are written here.
+    #[arg(long)]
+    out_dir: PathBuf,
+}
+
+#[derive(Args)]
+struct DeltaFreezeArgs {
+    #[arg(long)]
+    input: PathBuf,
+    #[arg(long)]
+    prereg: PathBuf,
+    #[arg(long)]
+    tuning: PathBuf,
+    #[arg(long)]
+    schedules: PathBuf,
+    #[arg(long)]
+    holidays: Option<PathBuf>,
+    /// Commit hash to record. Default: `git rev-parse HEAD` in the current directory.
+    #[arg(long)]
+    commit: Option<String>,
+    #[arg(long)]
+    out: PathBuf,
+}
+
+#[derive(Args)]
+struct DeltaEvaluateArgs {
+    #[command(flatten)]
+    common: GateCommonArgs,
+    #[arg(long)]
+    tuning: PathBuf,
+    #[arg(long)]
+    schedules: PathBuf,
+    #[arg(long)]
+    freeze: PathBuf,
+    /// Full report as JSON.
+    #[arg(long)]
+    out: Option<PathBuf>,
 }
 
 #[derive(Args)]
@@ -742,6 +816,120 @@ fn delta_adapt_nist(a: DeltaAdaptNistArgs) -> Res<()> {
     Ok(())
 }
 
+fn gate_opts(c: &GateCommonArgs) -> Res<wavemanta_core::delta::gate::protocol::GateOptions> {
+    use wavemanta_core::delta::gate::protocol::GateOptions;
+    let mut opts = GateOptions {
+        alpha: c.alpha,
+        reps: c.bootstrap,
+        quant_step_db: c.quant_step_db,
+        holidays: match &c.holidays {
+            Some(p) => read_holidays(p)?,
+            None => Vec::new(),
+        },
+        ..GateOptions::default()
+    };
+    if let Some(t) = c.threads {
+        opts.threads = t.max(1);
+    }
+    Ok(opts)
+}
+
+fn delta_tune(a: DeltaTuneArgs) -> Res<()> {
+    use wavemanta_core::delta::{gate::protocol, sha256::sha256_hex};
+    let c = &a.common;
+    let s = PsdSeries::load(&c.input)?;
+    let opts = gate_opts(c)?;
+    let out = protocol::tune(&s, &opts)?;
+    let mut record = out.record;
+    record["prereg_sha256"] = serde_json::json!(sha256_hex(&std::fs::read(&c.prereg)?));
+    record["input_sha256"] = serde_json::json!(sha256_hex(&std::fs::read(&c.input)?));
+    if let Some(h) = &c.holidays {
+        record["holidays_sha256"] = serde_json::json!(sha256_hex(&std::fs::read(h)?));
+    }
+    std::fs::create_dir_all(&a.out_dir)?;
+    let rec_path = a.out_dir.join("tuning.json");
+    let sch_path = a.out_dir.join("schedules.json");
+    std::fs::write(&rec_path, serde_json::to_string_pretty(&record)?)?;
+    std::fs::write(&sch_path, serde_json::to_string_pretty(&out.schedules)?)?;
+    println!(
+        "tuning record: {}\nschedules: {}\nselections: {}",
+        rec_path.display(),
+        sch_path.display(),
+        record["selections"]
+    );
+    Ok(())
+}
+
+fn delta_freeze(a: DeltaFreezeArgs) -> Res<()> {
+    use wavemanta_core::delta::gate::freeze::{FreezeInputs, freeze_record};
+    let commit = match a.commit {
+        Some(c) => c,
+        None => {
+            let out = std::process::Command::new("git")
+                .args(["rev-parse", "HEAD"])
+                .output()?;
+            if !out.status.success() {
+                return Err("git rev-parse HEAD failed; pass --commit".into());
+            }
+            String::from_utf8(out.stdout)?.trim().to_string()
+        }
+    };
+    let hol = match &a.holidays {
+        Some(p) => Some(std::fs::read(p)?),
+        None => None,
+    };
+    let rec = freeze_record(
+        &FreezeInputs {
+            prereg: &std::fs::read(&a.prereg)?,
+            tuning: &std::fs::read(&a.tuning)?,
+            schedules: &std::fs::read(&a.schedules)?,
+            input: &std::fs::read(&a.input)?,
+            holidays: hol.as_deref(),
+        },
+        &commit,
+    );
+    std::fs::write(&a.out, serde_json::to_string_pretty(&rec)?)?;
+    println!("{rec}");
+    Ok(())
+}
+
+fn delta_evaluate(a: DeltaEvaluateArgs) -> Res<()> {
+    use wavemanta_core::delta::gate::{
+        freeze::{FreezeInputs, verify},
+        protocol,
+    };
+    let c = &a.common;
+    let opts = gate_opts(c)?;
+    let freeze: serde_json::Value = serde_json::from_slice(&std::fs::read(&a.freeze)?)?;
+    let tuning_bytes = std::fs::read(&a.tuning)?;
+    let sched_bytes = std::fs::read(&a.schedules)?;
+    let hol = match &c.holidays {
+        Some(p) => Some(std::fs::read(p)?),
+        None => None,
+    };
+    verify(
+        &freeze,
+        &FreezeInputs {
+            prereg: &std::fs::read(&c.prereg)?,
+            tuning: &tuning_bytes,
+            schedules: &sched_bytes,
+            input: &std::fs::read(&c.input)?,
+            holidays: hol.as_deref(),
+        },
+    )?;
+    let record: serde_json::Value = serde_json::from_slice(&tuning_bytes)?;
+    let schedules: serde_json::Value = serde_json::from_slice(&sched_bytes)?;
+    let s = PsdSeries::load(&c.input)?;
+    let report = protocol::evaluate(&s, &opts, &record, &schedules)?;
+    let mut v = report.json;
+    v["input"] = serde_json::json!(c.input.display().to_string());
+    if let Some(p) = &a.out {
+        std::fs::write(p, serde_json::to_string_pretty(&v)?)?;
+    }
+    println!("{v}");
+    Ok(())
+}
+
 fn read_holidays(path: &std::path::Path) -> Res<Vec<i64>> {
     let text = std::fs::read_to_string(path)?;
     let mut days = Vec::new();
@@ -857,6 +1045,9 @@ fn main() -> ExitCode {
         Cmd::DeltaSynth(a) => delta_synth(*a),
         Cmd::DeltaEval(a) => delta_eval(*a),
         Cmd::DeltaGate(a) => delta_gate(*a),
+        Cmd::DeltaTune(a) => delta_tune(*a),
+        Cmd::DeltaFreeze(a) => delta_freeze(*a),
+        Cmd::DeltaEvaluate(a) => delta_evaluate(*a),
         Cmd::DeltaAdaptNist(a) => delta_adapt_nist(*a),
     };
     match r {

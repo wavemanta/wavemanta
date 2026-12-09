@@ -46,7 +46,7 @@ pub struct Event {
     pub core_total: usize,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DropCounts {
     /// 주파수 대역이 좁아 fc 를 둘 수 없었다.
     pub no_room: usize,
@@ -70,6 +70,25 @@ pub struct Schedule {
     pub drops: DropCounts,
 }
 
+/// 사건의 기하(시각·대역·날)만. 값 유효성에 의존하지 않으므로 평가 값을 읽기 전에 동결할 수 있다.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Proposal {
+    pub day: usize,
+    pub t0_ms: i64,
+    pub dur_ms: i64,
+    pub f_lo_hz: f64,
+    pub f_hi_hz: f64,
+}
+
+/// 한 시드의 제안 일정. 유효성 드롭(`invalid_*`)은 값이 있을 때 `Schedule::from_proposals` 에서 센다.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Proposals {
+    pub seed: u64,
+    pub items: Vec<Proposal>,
+    /// 기하 단계에서 센 드롭(`no_room`, `overlap`, `past_end`)만 채운다.
+    pub drops: DropCounts,
+}
+
 #[derive(Clone, Copy)]
 struct Placed {
     t0: i64,
@@ -83,22 +102,56 @@ fn overlap(a0: f64, a1: f64, b0: f64, b1: f64) -> f64 {
 }
 
 impl Schedule {
-    /// §6.2 일정. `days` 는 채점 날짜 범위(격자 날 번호), `nref` 는 맞춤 구간의 N_ref(j).
-    /// 채널형 격자(§4.1)면 채널 하나에 주입하는 일정을 만든다.
+    /// 기하 제안 일정(값을 읽지 않는다). `days` 는 채점 날짜 범위(격자 날 번호).
+    pub fn propose(g: &Grid, days: std::ops::Range<usize>, seed: u64) -> Result<Proposals, String> {
+        if g.channelized {
+            return Self::propose_channels(g, days, seed);
+        }
+        Self::propose_bins(g, days, seed)
+    }
+
+    /// 제안 일정에 유효성 규칙을 적용해 채점용 사건을 만든다(§2.4, §6.5). N_ref 는 맞춤 구간의 값이다.
+    pub fn from_proposals(g: &Grid, props: &Proposals, nref: &[f64]) -> Result<Schedule, String> {
+        if nref.len() != g.j_count {
+            return Err("N_ref length does not match the frequency tiles".into());
+        }
+        let mut drops = props.drops;
+        let mut out = Vec::new();
+        for p in &props.items {
+            match build_event(g, p.day, p.t0_ms, p.dur_ms, p.f_lo_hz, p.f_hi_hz, nref) {
+                Ok(ev) => out.push(ev),
+                Err(Drop::InvalidDay) => drops.invalid_day += 1,
+                Err(Drop::InvalidCore) => drops.invalid_core += 1,
+            }
+        }
+        drops.kept = out.len();
+        Ok(Schedule {
+            seed: props.seed,
+            events: out,
+            drops,
+        })
+    }
+
+    /// §6.2 일정(제안 + 유효성 적용). 기존 호출자와 시험이 쓴다.
     pub fn build(
         g: &Grid,
         days: std::ops::Range<usize>,
         seed: u64,
         nref: &[f64],
     ) -> Result<Schedule, String> {
-        if nref.len() != g.j_count {
-            return Err("N_ref length does not match the frequency tiles".into());
-        }
+        let props = Self::propose(g, days, seed)?;
+        Self::from_proposals(g, &props, nref)
+    }
+
+    /// §6.2 일정. `days` 는 채점 날짜 범위(격자 날 번호), `nref` 는 맞춤 구간의 N_ref(j).
+    /// 채널형 격자(§4.1)면 채널 하나에 주입하는 일정을 만든다.
+    fn propose_bins(
+        g: &Grid,
+        days: std::ops::Range<usize>,
+        seed: u64,
+    ) -> Result<Proposals, String> {
         if days.end > g.n_days || days.start >= days.end {
             return Err("scored days outside the grid".into());
-        }
-        if g.channelized {
-            return Self::build_channels(g, days, seed, nref);
         }
         let mut rng = Rng::stream(seed, STREAM_NAME);
         let (band_lo, band_hi) = g.band_hz();
@@ -109,7 +162,7 @@ impl Schedule {
         let end_ms = g.day_start_ms(days.end);
 
         let mut placed: Vec<Placed> = Vec::new();
-        let mut out = Vec::new();
+        let mut items: Vec<Proposal> = Vec::new();
         let mut drops = DropCounts::default();
         for d in days.clone() {
             // 사건: 날의 UTC 시각 시간마다 하나(서머타임 날은 23 또는 25 개)
@@ -160,40 +213,35 @@ impl Schedule {
                     f0: f_lo,
                     f1: f_hi,
                 });
-                match build_event(g, d, t0, dur, f_lo, f_hi, nref) {
-                    Ok(ev) => {
-                        out.push(ev);
-                    }
-                    Err(reason) => match reason {
-                        Drop::InvalidDay => drops.invalid_day += 1,
-                        Drop::InvalidCore => drops.invalid_core += 1,
-                    },
-                }
+                items.push(Proposal {
+                    day: d,
+                    t0_ms: t0,
+                    dur_ms: dur,
+                    f_lo_hz: f_lo,
+                    f_hi_hz: f_hi,
+                });
             }
         }
-        drops.kept = out.len();
-        Ok(Schedule {
-            seed,
-            events: out,
-            drops,
-        })
+        Ok(Proposals { seed, items, drops })
     }
 
     /// §4.1 채널형: 사건은 채널 하나(주파수 타일 하나 전체)에 주입한다. 대역폭 추첨·가드 없음.
     /// 겹침 규칙은 같은 채널 안에서만, 시간으로 한 프레임 넓혀 적용한다. 겹치면 채널을 다시 뽑는다(최대 100 회).
-    fn build_channels(
+    fn propose_channels(
         g: &Grid,
         days: std::ops::Range<usize>,
         seed: u64,
-        nref: &[f64],
-    ) -> Result<Schedule, String> {
+    ) -> Result<Proposals, String> {
+        if days.end > g.n_days || days.start >= days.end {
+            return Err("scored days outside the grid".into());
+        }
         let mut rng = Rng::stream(seed, STREAM_NAME);
         let dt = g.dt_ms;
         let d_min = (60_000i64).max(3 * dt) as f64;
         let d_max = (1_800_000f64).max(10.0 * d_min);
         let end_ms = g.day_start_ms(days.end);
         let mut placed: Vec<(usize, i64, i64)> = Vec::new();
-        let mut out = Vec::new();
+        let mut items: Vec<Proposal> = Vec::new();
         let mut drops = DropCounts::default();
         for d in days.clone() {
             let n_h = (g.day_start_ms(d + 1) - g.day_start_ms(d)) / 3_600_000;
@@ -226,19 +274,16 @@ impl Schedule {
                 placed.push((j, t0, t0 + dur));
                 let f_lo = g.freq_start_hz + j as f64 * g.bin_hz;
                 let f_hi = f_lo + g.bin_hz;
-                match build_event(g, d, t0, dur, f_lo, f_hi, nref) {
-                    Ok(ev) => out.push(ev),
-                    Err(Drop::InvalidDay) => drops.invalid_day += 1,
-                    Err(Drop::InvalidCore) => drops.invalid_core += 1,
-                }
+                items.push(Proposal {
+                    day: d,
+                    t0_ms: t0,
+                    dur_ms: dur,
+                    f_lo_hz: f_lo,
+                    f_hi_hz: f_hi,
+                });
             }
         }
-        drops.kept = out.len();
-        Ok(Schedule {
-            seed,
-            events: out,
-            drops,
-        })
+        Ok(Proposals { seed, items, drops })
     }
 }
 

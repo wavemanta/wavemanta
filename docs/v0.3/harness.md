@@ -647,10 +647,9 @@ Status: the adapter has run on the real archive `datasets/raw/nist-mds2-2553/tim
 
 ### 10.7 Open items
 
-- Tuning-only mode for the gate (train + gap only, no evaluation values), so that the freeze can record T* and S* before evaluation is read. Proposed, not implemented.
-- Freeze procedure, Section 0.2 (schedule sha256, tuning record, freeze entry): not implemented.
-- Deviation in 10.3 (tile-level injection) still needs a decision.
+- Real-data tuning and freeze are run by the project owner on main after merge (this branch has no real-data run for the stage split).
 - Holiday list: `docs/v0.3/calendar/us-federal-holidays-2020.txt` (two dates).
+- Items 10.3 (resolved) and the stage split (10.8) are done.
 
 
 ### 10.1 What is implemented
@@ -680,9 +679,9 @@ The README of `mds2-2553` was not part of this change. These assumptions follow 
 5. The concatenated stream contains only the CSV members of the archive, in archive order. `bsdtar -xOzf` produces that stream. A non-CSV member would fail the header check.
 6. The `Sweep number` column is not used.
 
-### 10.3 Deviation to decide: injection at tile level
+### 10.3 Tile-level injection: resolved
 
-Section 4.1 says an event's power is added to **each visit** that starts inside `[t0, t0+D)`. The adapter writes tile-frame means, so the visit times are not in the grid. The implementation instead adds `P · overlap_fraction`, where the overlap fraction is the share of the tile window covered by the event. This is exact when visits are spread evenly in time. For a regular sweep, the error is at most one visit per tile edge, that is at most one visit out of the tile's visits. Making it exact needs visit timestamps in the scored grid. **This is a deviation from the letter of Section 4.1 and needs a decision by the project owner.** I have not changed the protocol text.
+Section 4.1 says an event's power is added to **each visit** that starts inside `[t0, t0+D)`. The adapter writes tile-frame means, so visit times are not in the grid, and the implementation adds `P · overlap_fraction` (share of the tile window covered by the event). The project owner's decision is now recorded in preregistration §4.1, which was revised to a tile-power basis. The implementation matches the revised text. Status: **resolved**.
 
 ### 10.4 Tests and sanity runs
 
@@ -695,7 +694,17 @@ Section 4.1 says an event's power is added to **each visit** that starts inside 
 ### 10.5 Open items
 
 - The sha256 check of the raw archive and the README comparison (10.2) before any real read.
-- The deviation in 10.3.
+- The deviation in 10.3 is resolved (preregistration §4.1 revised).
 - The adapter keeps all visits in memory (about 3.3 M rows for 64 days on four channels). A full two-year run needs a streaming pass or a per-day flush.
-- Freeze procedure, Section 0.2 (tuning record, schedule sha256, amendment entry), is not implemented.
+- Freeze procedure: implemented as the stage split in 10.8.
 - The synthetic sanity PASS is not evidence for H1.
+
+### 10.8 Stage split: tuning, freeze, evaluation (preregistration §0 item 7)
+
+- `delta-tune --input F --prereg P --out-dir D`: tuning stage. Reads the training and gap windows only. It refuses (`REJECT: tuning stage found a valid evaluation value …`) when any evaluation-window frame has a valid value. It writes `D/tuning.json` (window dates, grid, SNR-grid check, every inner-fold score, candidates, selections, T\*, S\*, N_ref, and sha256 of the prereg, the input and the holiday file) and `D/schedules.json` (inner-validation and evaluation proposals, geometry only).
+- `delta-freeze --input F --prereg P --tuning D/tuning.json --schedules D/schedules.json [--holidays H] --out freeze.json`: writes the freeze record with sha256 of the prereg, tuning record, schedules and input (and holidays when given), plus the commit hash (`git rev-parse HEAD` unless `--commit`).
+- `delta-evaluate --input F --prereg P --tuning … --schedules … --freeze freeze.json [--holidays H] --out R.json`: refuses without a freeze record or if any hash differs. It does not tune: selections come from the tuning record, N_ref is recomputed from the training and gap windows and must equal the record, and the schedules are regenerated from the input geometry and must equal the schedule file.
+- `delta-gate` (one-shot) runs only on synthetic input (`source.generator` contains `delta-synth`, or `source.kind = "synthetic"`). Other inputs get an error and must use the three stages.
+- Schedule geometry is validity-free (`Schedule::propose`); validity drops and cell contributions are applied afterwards (`Schedule::from_proposals`). This is what lets the schedule file be written before evaluation values are read.
+- Tests: `tuning_stage_refuses_evaluation_values`, `freeze_check_rejects_missing_record_and_changed_files` (no freeze record; changed tuning record; holiday mismatch), `two_stage_run_reproduces_the_one_shot_evaluation` (ignored, release: masked-tune → freeze → evaluate on the full file equals the one-shot evaluation block), `holiday_days_map_to_weekend_cells_and_move_the_day_counts`.
+- The serde_json `float_roundtrip` feature is on in the workspace. Without it, a regenerated schedule can differ from its parsed copy by one ULP and the evaluation-stage check fails for no real reason.

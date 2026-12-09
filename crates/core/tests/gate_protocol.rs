@@ -31,10 +31,168 @@ fn noisy_series(days: usize, seed: u64) -> PsdSeries {
         freq_step_hz: 1e6,
         tz_offset_minutes: 0,
         quantity: None,
-        source: serde_json::Value::Null,
+        // 합성 시험 입력임을 표시한다(한 번에 실행은 합성 입력에만 허용된다).
+        source: serde_json::json!({"generator": "wavemanta delta-synth (test fixture)"}),
         timestamps_ms: (0..n_rows as i64).map(|r| BASE_MS + r * step).collect(),
         db,
     }
+}
+
+/// `noisy_series` 의 평가 구간(격자 날 36..64)을 NaN 으로 가린 복사본. 튜닝 단계가 보는 입력이다.
+fn masked_eval(s: &PsdSeries, first_eval_day: usize) -> PsdSeries {
+    let mut m = s.clone();
+    let per_day = 96usize;
+    let n_bins = m.n_bins;
+    for r in first_eval_day * per_day..m.timestamps_ms.len() {
+        for b in 0..n_bins {
+            m.db[r * n_bins + b] = f32::NAN;
+        }
+    }
+    m
+}
+
+fn gate_opts(reps: usize) -> GateOptions {
+    GateOptions {
+        alpha: ALPHA,
+        reps,
+        threads: 1,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn tuning_stage_refuses_evaluation_values() {
+    // 64 일 전체(평가 구간에 값이 있다): 튜닝 단계는 시작 전에 거부해야 한다.
+    let s = noisy_series(64, 5);
+    let err = protocol::tune(&s, &gate_opts(10))
+        .err()
+        .expect("tuning must refuse");
+    assert!(
+        err.starts_with("REJECT: tuning stage found a valid evaluation value"),
+        "{err}"
+    );
+}
+
+#[test]
+fn one_shot_run_refuses_non_synthetic_input() {
+    let mut s = noisy_series(64, 6);
+    s.source = serde_json::Value::Null;
+    let err = protocol::run(&s, &gate_opts(10))
+        .err()
+        .expect("run must refuse");
+    assert!(err.contains("synthetic input only"), "{err}");
+}
+
+#[test]
+fn holiday_days_map_to_weekend_cells_and_move_the_day_counts() {
+    use wavemanta_core::delta::gate::baselines::cell_of;
+    // 2026-01-05 (월) 부터 14 일. 2026-01-07(수) 를 공휴일로 두면 그 날의 모든 프레임이 주말 칸이 된다.
+    let s = noisy_series(14, 7);
+    let plain = Grid::build(&s).unwrap();
+    let hol_day = (MS_PER_DAY * 2 + BASE_MS).div_euclid(MS_PER_DAY);
+    let hol = Grid::build_with(&s, &[hol_day]).unwrap();
+    let d = 2usize;
+    assert!(
+        !plain.day_is_weekend(d),
+        "Wednesday is a weekday without the list"
+    );
+    assert!(hol.day_is_weekend(d), "listed holiday is an off day");
+    for k in hol.day_frames(d) {
+        assert_eq!(
+            cell_of(hol.hour[k], hol.weekend[k]) % 2,
+            1,
+            "frame {k} must use a weekend cell"
+        );
+    }
+    // 다른 날은 바뀌지 않는다
+    assert!(!hol.day_is_weekend(1) && !hol.day_is_weekend(3));
+    // 정렬되지 않은 목록은 거부한다
+    assert!(Grid::build_with(&s, &[hol_day + 1, hol_day]).is_err());
+}
+
+#[test]
+#[ignore = "full tuning grid: run with --release --ignored"]
+fn two_stage_run_reproduces_the_one_shot_evaluation() {
+    use wavemanta_core::delta::gate::freeze::{FreezeInputs, freeze_record, verify};
+    let s = noisy_series(64, 8);
+    let opts = gate_opts(200);
+    // 한 번에 실행(기준)
+    let one = protocol::run(&s, &opts).unwrap();
+    // 튜닝: 평가 구간을 가린 파일
+    let masked = masked_eval(&s, 36);
+    let out = protocol::tune(&masked, &opts).unwrap();
+    let rec_bytes = serde_json::to_vec_pretty(&out.record).unwrap();
+    let sch_bytes = serde_json::to_vec_pretty(&out.schedules).unwrap();
+    let prereg = b"prereg fixture";
+    let input_bytes = serde_json::to_vec(&s.timestamps_ms).unwrap();
+    let fz = freeze_record(
+        &FreezeInputs {
+            prereg,
+            tuning: &rec_bytes,
+            schedules: &sch_bytes,
+            input: &input_bytes,
+            holidays: None,
+        },
+        "0000000000000000000000000000000000000000",
+    );
+    // 평가: 전체 파일, 해시 검사 후
+    verify(
+        &fz,
+        &FreezeInputs {
+            prereg,
+            tuning: &rec_bytes,
+            schedules: &sch_bytes,
+            input: &input_bytes,
+            holidays: None,
+        },
+    )
+    .unwrap();
+    let rec: serde_json::Value = serde_json::from_slice(&rec_bytes).unwrap();
+    let sch: serde_json::Value = serde_json::from_slice(&sch_bytes).unwrap();
+    let two = protocol::evaluate(&s, &opts, &rec, &sch).unwrap();
+    assert_eq!(two.outcome, one.outcome);
+    assert_eq!(
+        two.json["evaluation"], one.json["evaluation"],
+        "evaluation blocks must match"
+    );
+    assert_eq!(
+        two.json["selections"]["T_star"],
+        one.json["selections"]["T_star"]
+    );
+}
+
+#[test]
+fn freeze_check_rejects_missing_record_and_changed_files() {
+    use wavemanta_core::delta::gate::freeze::{FreezeInputs, freeze_record, verify};
+    let inp = |tuning: &'static [u8]| FreezeInputs {
+        prereg: b"p",
+        tuning,
+        schedules: b"sch",
+        input: b"in",
+        holidays: None,
+    };
+    // 동결 기록 없음
+    let none = serde_json::json!({});
+    assert!(
+        verify(&none, &inp(b"t"))
+            .unwrap_err()
+            .contains("no freeze record")
+    );
+    // 튜닝 기록이 바뀜
+    let fz = freeze_record(&inp(b"t"), "abc");
+    assert!(verify(&fz, &inp(b"t")).is_ok());
+    let err = verify(&fz, &inp(b"t2")).unwrap_err();
+    assert!(err.contains("tuning_record_sha256 differs"), "{err}");
+    // 공휴일 파일이 기록과 다르게 주어짐
+    let err = verify(
+        &fz,
+        &FreezeInputs {
+            holidays: Some(b"h"),
+            ..inp(b"t")
+        },
+    )
+    .unwrap_err();
+    assert!(err.contains("no holidays hash"), "{err}");
 }
 
 #[test]

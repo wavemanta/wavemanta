@@ -444,14 +444,53 @@ pub struct GateReport {
 }
 
 /// 전체 실행. `series` 는 PSD 시계열(합성 또는 승인된 데이터).
+/// 한 번에 실행(튜닝 + 평가). 합성 입력에서만 허용한다. 실제 데이터는 `tune` → 동결 → `evaluate` 를 쓴다.
 pub fn run(series: &PsdSeries, opts: &GateOptions) -> Result<GateReport, String> {
+    if !is_synthetic(series) {
+        return Err("one-shot run is allowed for synthetic input only; use the tuning stage, freeze and evaluation for other inputs".into());
+    }
+    let p = match prologue(series, opts) {
+        Ok(p) => p,
+        Err(r) => return Ok(r),
+    };
+    let tuned = tune_core(&p, opts, false)?;
+    eval_core(&p, opts, &tuned)
+}
+
+/// 입력이 합성(`delta-synth`)인지. 출처가 적히지 않은 입력은 합성이 아니다.
+pub fn is_synthetic(series: &PsdSeries) -> bool {
+    series
+        .source
+        .get("generator")
+        .and_then(|v| v.as_str())
+        .is_some_and(|g| g.contains("delta-synth"))
+        || series.source.get("kind").and_then(|v| v.as_str()) == Some("synthetic")
+}
+
+/// 튜닝과 평가가 함께 쓰는 준비 단계: 격자, 범위 문구, §3 할당, 내부 폴드.
+/// 할당이 안 되면 NOT EVALUABLE 보고서를 `Err` 로 돌려준다.
+pub struct Prologue {
+    g: Grid,
+    alloc: Allocation,
+    windows: Value,
+    folds: Vec<InnerFold>,
+    scope: Value,
+    grid_info: Value,
+    deviations: Vec<String>,
+    timings: Vec<Value>,
+    t_all: Instant,
+}
+
+fn prologue(series: &PsdSeries, opts: &GateOptions) -> Result<Prologue, GateReport> {
     let t_all = Instant::now();
     let mut timings: Vec<Value> = Vec::new();
     let t = Instant::now();
-    let mut g = Grid::build_with(series, &opts.holidays)?;
+    let mut g = Grid::build_with(series, &opts.holidays).map_err(|e| GateReport {
+        json: json!({"outcome": "NOT EVALUABLE", "reason": e}),
+        outcome: "NOT EVALUABLE".into(),
+    })?;
     g.sigma_floor_db = opts.quant_step_db.max(SIGMA_MIN_DB);
     timings.push(json!({"stage": "grid", "seconds": t.elapsed().as_secs_f64()}));
-
     // 범위 문구는 입력 출처(`source.kind`)에 따라 다르다. 출처가 적히지 않은 입력을 합성이라고 쓰지 않는다.
     let origin = series
         .source
@@ -517,7 +556,7 @@ pub fn run(series: &PsdSeries, opts: &GateOptions) -> Result<GateReport, String>
     let alloc: Allocation = match window::allocate(g.n_days as u32) {
         Ok(a) => a,
         Err(reason) => {
-            return Ok(not_evaluable(scope, grid_info, reason, timings, t_all));
+            return Err(not_evaluable(scope, grid_info, reason, timings, t_all));
         }
     };
     let windows = json!({
@@ -531,29 +570,61 @@ pub fn run(series: &PsdSeries, opts: &GateOptions) -> Result<GateReport, String>
     });
     let folds = match window::inner_folds(alloc.train) {
         Ok(f) => f,
-        Err(reason) => return Ok(not_evaluable(scope, grid_info, reason, timings, t_all)),
+        Err(reason) => return Err(not_evaluable(scope, grid_info, reason, timings, t_all)),
     };
 
-    // §3 평가 구간 유효성(날짜 기준)
-    let eval_days: Vec<usize> = (alloc.eval_start()..alloc.eval_end())
-        .map(|d| d as usize)
-        .collect();
-    let valid_eval: Vec<usize> = eval_days.iter().copied().filter(|&d| g.day_ok[d]).collect();
-    let vwk = valid_eval.iter().filter(|&&d| !g.day_is_weekend(d)).count();
-    let vwe = valid_eval.len() - vwk;
-    if !window::evaluation_is_evaluable(vwk, vwe) {
-        let reason = format!(
-            "evaluation window has {} valid days ({} weekdays, {} weekend days); Section 3 requires at least 10, 7 and 3",
-            valid_eval.len(),
-            vwk,
-            vwe
-        );
-        return Ok(not_evaluable(scope, grid_info, reason, timings, t_all));
-    }
+    Ok(Prologue {
+        g,
+        alloc,
+        windows,
+        folds,
+        scope,
+        grid_info,
+        deviations,
+        timings,
+        t_all,
+    })
+}
 
+/// §5.5 튜닝 결과와 튜닝 기록에 들어가는 값. 평가 단계는 이것만 받아 채점한다.
+#[derive(Clone)]
+pub struct Tuned {
+    pub sel_b0: Method,
+    pub sel_t1: Method,
+    pub sel_t2: Method,
+    pub sel_t3: Method,
+    pub sel_cl: Method,
+    pub t_star: Method,
+    pub s_star: Method,
+    pub per_family_scale: Vec<(Method, f64)>,
+    pub candidates_json: Vec<Value>,
+    pub fold_diag: Vec<Value>,
+    pub snr: Vec<f64>,
+    pub snr_log: Vec<Value>,
+    pub nref_train: Vec<f64>,
+    pub timings: Vec<Value>,
+}
+
+/// 튜닝 단계. `guard` 이면 평가 구간에 유효 값이 하나라도 있으면 거부한다(사전등록 0절 7항).
+fn tune_core(p: &Prologue, opts: &GateOptions, guard: bool) -> Result<Tuned, String> {
+    let g = &p.g;
+    let folds = p.folds.clone();
+    let alloc = &p.alloc;
+    let mut timings = p.timings.clone();
+    if guard {
+        let jn = g.j_count;
+        let f0 = g.day_frame0[alloc.eval_start() as usize];
+        let f1 = g.day_frame0[alloc.eval_end() as usize];
+        if let Some(k) = (f0..f1).find(|&k| (0..jn).any(|j| g.valid[k * jn + j])) {
+            return Err(format!(
+                "REJECT: tuning stage found a valid evaluation value at frame {k}; evaluation-window values must not be loaded before the freeze"
+            ));
+        }
+    }
+    let nref_train = g.n_ref(g.day_frame0[0]..g.day_frame0[alloc.train as usize])?;
     // §6.3 SNR 격자 점검(내부 폴드, 튜닝 전)
     let t = Instant::now();
-    let (snr, snr_log) = snr_grid_check(&g, &folds, opts.alpha, opts.threads)?;
+    let (snr, snr_log) = snr_grid_check(g, &folds, opts.alpha, opts.threads)?;
     timings.push(json!({"stage": "snr_grid_check", "seconds": t.elapsed().as_secs_f64()}));
 
     // §5.5 튜닝: B0, T1, T2, T3 를 한 번에, 그다음 B0-clutter(선택된 B0 퍼짐)
@@ -567,9 +638,9 @@ pub fn run(series: &PsdSeries, opts: &GateOptions) -> Result<GateReport, String>
     tune_methods.extend(&t1_grid);
     tune_methods.extend(&t2_grid);
     tune_methods.extend(&t3_grid);
-    let inner = inner_run(&g, &folds, &tune_methods, &snr, opts.alpha, opts.threads)?;
+    let inner = inner_run(g, &folds, &tune_methods, &snr, opts.alpha, opts.threads)?;
     if let Some(reason) = inner_failure(&inner) {
-        return Ok(not_evaluable(scope, grid_info, reason, timings, t_all));
+        return Err(format!("NOT EVALUABLE: {reason}"));
     }
     let mbar_main: Vec<f64> = inner.scores.iter().map(|v| mean_over_folds(v)).collect();
     let nb0 = b0_grid.len();
@@ -582,9 +653,9 @@ pub fn run(series: &PsdSeries, opts: &GateOptions) -> Result<GateReport, String>
     let i_t3 = nb0 + nt1 + nt2 + best_index(&mbar_main[nb0 + nt1 + nt2..]).expect("grid not empty");
     let base_scale = b0_grid[i_b0].scale();
     let clutter_grid = grid_clutter(base_scale);
-    let clutter_inner = inner_run(&g, &folds, &clutter_grid, &snr, opts.alpha, opts.threads)?;
+    let clutter_inner = inner_run(g, &folds, &clutter_grid, &snr, opts.alpha, opts.threads)?;
     if let Some(reason) = inner_failure(&clutter_inner) {
-        return Ok(not_evaluable(scope, grid_info, reason, timings, t_all));
+        return Err(format!("NOT EVALUABLE: {reason}"));
     }
     let mbar_clutter: Vec<f64> = clutter_inner
         .scores
@@ -669,10 +740,79 @@ pub fn run(series: &PsdSeries, opts: &GateOptions) -> Result<GateReport, String>
         })
         .collect();
 
+    Ok(Tuned {
+        sel_b0,
+        sel_t1,
+        sel_t2,
+        sel_t3,
+        sel_cl,
+        t_star,
+        s_star,
+        per_family_scale,
+        candidates_json,
+        fold_diag: inner.fold_diag,
+        snr,
+        snr_log,
+        nref_train,
+        timings,
+    })
+}
+
+/// 평가 단계: 튜닝 결과(`Tuned`)를 받아 평가 구간을 채점하고 보고서를 만든다.
+fn eval_core(p: &Prologue, opts: &GateOptions, tuned: &Tuned) -> Result<GateReport, String> {
+    let g = &p.g;
+    let alloc = &p.alloc;
+    let folds = p.folds.clone();
+    let scope = p.scope.clone();
+    let grid_info = p.grid_info.clone();
+    let windows = p.windows.clone();
+    let deviations = p.deviations.clone();
+    let t_all = p.t_all;
+    let mut timings = tuned.timings.clone();
+    let Tuned {
+        sel_b0,
+        sel_t1,
+        sel_t2,
+        sel_t3,
+        sel_cl,
+        t_star,
+        s_star,
+        per_family_scale,
+        candidates_json,
+        fold_diag,
+        snr,
+        snr_log,
+        nref_train,
+        ..
+    } = tuned.clone();
+    let nref_now = g.n_ref(g.day_frame0[0]..g.day_frame0[alloc.train as usize])?;
+    if nref_now != nref_train {
+        return Err(
+            "REJECT: N_ref recomputed from the training window differs from the tuning record"
+                .into(),
+        );
+    }
+    // §3 평가 구간 유효성(날짜 기준)
+    let eval_days: Vec<usize> = (alloc.eval_start()..alloc.eval_end())
+        .map(|d| d as usize)
+        .collect();
+    let valid_eval: Vec<usize> = eval_days.iter().copied().filter(|&d| g.day_ok[d]).collect();
+    let vwk = valid_eval.iter().filter(|&&d| !g.day_is_weekend(d)).count();
+    let vwe = valid_eval.len() - vwk;
+    if !window::evaluation_is_evaluable(vwk, vwe) {
+        let reason = format!(
+            "evaluation window has {} valid days ({} weekdays, {} weekend days); Section 3 requires at least 10, 7 and 3",
+            valid_eval.len(),
+            vwk,
+            vwe
+        );
+        return Ok(not_evaluable(scope, grid_info, reason, timings, t_all));
+    }
+
     // §6 평가: 정적 부분은 전체 학습 구간, 온라인 기준선은 학습 0 일부터
     let t = Instant::now();
     let eval_prep = prepare(
-        &g,
+        g,
         0..alloc.train as usize,
         alloc.eval_start() as usize..alloc.eval_end() as usize,
         &EVAL_SEEDS,
@@ -692,7 +832,7 @@ pub fn run(series: &PsdSeries, opts: &GateOptions) -> Result<GateReport, String>
         }
     }
     let outs = par_map(&eval_methods, opts.threads, |m| {
-        score_method(&g, &eval_prep, m, opts.alpha)
+        score_method(g, &eval_prep, m, opts.alpha)
     });
     let find = |m: &Method| outs.iter().position(|o| o.method == *m).expect("evaluated");
     let sel_out: Vec<usize> = selected.iter().map(|(_, m)| find(m)).collect();
@@ -730,7 +870,7 @@ pub fn run(series: &PsdSeries, opts: &GateOptions) -> Result<GateReport, String>
     // τ 는 폴드 1 검증 날짜의 깨끗한 실행에서 정하고 평가 창에 그대로 적용한다.
     let f1 = folds[0].clone();
     let s3_prep = prepare(
-        &g,
+        g,
         f1.fit_start as usize..f1.fit_end as usize,
         alloc.eval_start() as usize..alloc.eval_end() as usize,
         &EVAL_SEEDS,
@@ -742,14 +882,14 @@ pub fn run(series: &PsdSeries, opts: &GateOptions) -> Result<GateReport, String>
         .collect();
     let mut s3_rows = Vec::new();
     for (name, m) in selected.iter() {
-        let (z_val, _) = run_z_stats(&g, &g.x, &s3_prep.fit, m, g.day_frame0[f1.val_end as usize]);
+        let (z_val, _) = run_z_stats(g, &g.x, &s3_prep.fit, m, g.day_frame0[f1.val_end as usize]);
         let vdays: Vec<(usize, _)> = s3_val_days
             .iter()
-            .map(|&d| (d, day_clean(&g, &z_val, d)))
+            .map(|&d| (d, day_clean(g, &z_val, d)))
             .collect();
         let vs = Scored::new(vdays, vec![], snr.len())?;
         let tau = vs.tau(&vec![1u32; s3_val_days.len()], opts.alpha);
-        let o = score_method(&g, &s3_prep, m, opts.alpha);
+        let o = score_method(g, &s3_prep, m, opts.alpha);
         let p = o.scored.point_at(&vec![1u32; o.scored.days.len()], tau);
         s3_rows.push(json!({
             "baseline": name,
@@ -876,7 +1016,7 @@ pub fn run(series: &PsdSeries, opts: &GateOptions) -> Result<GateReport, String>
             "drops_eval": drops_json(&eval_prep.drops()),
             "S3_training_calibrated": s3_rows,
             "S10_block_sensitivity": s10_rows,
-            "missing_share_eval": missing_share(&g, alloc.eval_start() as usize, alloc.eval_end() as usize),
+            "missing_share_eval": missing_share(g, alloc.eval_start() as usize, alloc.eval_end() as usize),
             "outcome": outcome,
         })
     };
@@ -903,7 +1043,7 @@ pub fn run(series: &PsdSeries, opts: &GateOptions) -> Result<GateReport, String>
         "inner_folds": folds.iter().map(|f| json!({"m": f.m, "fit": [f.fit_start, f.fit_end], "gap_day": f.gap_day, "validation": [f.val_start, f.val_end]})).collect::<Vec<_>>(),
         "snr_grid_db": snr,
         "snr_grid_check": snr_log,
-        "inner_folds_diagnostics": inner.fold_diag,
+        "inner_folds_diagnostics": fold_diag,
         "candidates": candidates_json,
         "selections": selections,
         "evaluation": eval_json,
@@ -911,6 +1051,233 @@ pub fn run(series: &PsdSeries, opts: &GateOptions) -> Result<GateReport, String>
         "not_implemented": NOT_IMPLEMENTED,
     });
     Ok(GateReport { json, outcome })
+}
+
+/// 튜닝 단계 산출물: 튜닝 기록과 일정 파일(둘 다 JSON 값).
+pub struct TuneOutput {
+    pub record: Value,
+    pub schedules: Value,
+}
+
+/// 일정 파일의 내용(제안 일정). 평가 값을 읽지 않고 만든다.
+fn schedule_value(p: &Prologue) -> Result<Value, String> {
+    let g = &p.g;
+    let mut inner = Vec::new();
+    for f in &p.folds {
+        let days = (f.val_start as usize)..(f.val_end as usize);
+        let mut per_seed = Vec::new();
+        for &seed in &INNER_SEEDS {
+            per_seed.push(Schedule::propose(g, days.clone(), seed)?);
+        }
+        inner.push(json!({"fold": f.m, "days": [days.start, days.end], "proposals": per_seed}));
+    }
+    let ev = (p.alloc.eval_start() as usize)..(p.alloc.eval_end() as usize);
+    let mut eval = Vec::new();
+    for &seed in &EVAL_SEEDS {
+        eval.push(Schedule::propose(g, ev.clone(), seed)?);
+    }
+    Ok(json!({
+        "record": "schedules",
+        "inner": inner,
+        "eval": {"days": [ev.start, ev.end], "proposals": eval},
+    }))
+}
+
+/// 튜닝 단계. 학습·간격 구간만 읽는다. 평가 구간에 유효 값이 있으면 거부한다.
+pub fn tune(series: &PsdSeries, opts: &GateOptions) -> Result<TuneOutput, String> {
+    let p = match prologue(series, opts) {
+        Ok(p) => p,
+        Err(r) => {
+            return Err(format!(
+                "NOT EVALUABLE: {}",
+                r.json.get("reason").and_then(|v| v.as_str()).unwrap_or("")
+            ));
+        }
+    };
+    let tuned = tune_core(&p, opts, true)?;
+    let schedules = schedule_value(&p)?;
+    let name = |m: &Method| m.describe();
+    let per_family: Vec<Value> = tuned
+        .per_family_scale
+        .iter()
+        .map(|(m, mb)| json!({"method": name(m), "M_bar_inner": mb}))
+        .collect();
+    let record = json!({
+        "record": "tuning",
+        "stage": "tuning",
+        "eval_values_loaded": false,
+        "protocol_version": PROTOCOL_VERSION,
+        "options": {
+            "alpha": opts.alpha,
+            "bootstrap_reps": opts.reps,
+            "quant_step_db": opts.quant_step_db,
+            "holiday_days": opts.holidays.len(),
+        },
+        "windows": p.windows,
+        "grid": p.grid_info,
+        "scope": p.scope,
+        "snr_grid_db": tuned.snr,
+        "snr_grid_check": tuned.snr_log,
+        "inner_folds": p.folds.iter().map(|f| json!({"m": f.m, "fit": [f.fit_start, f.fit_end], "gap_day": f.gap_day, "validation": [f.val_start, f.val_end]})).collect::<Vec<_>>(),
+        "inner_folds_diagnostics": tuned.fold_diag,
+        "candidates": tuned.candidates_json,
+        "selections": {
+            "B0-static": name(&tuned.sel_b0),
+            "T1-diurnal": name(&tuned.sel_t1),
+            "T2-recent": name(&tuned.sel_t2),
+            "T3-hybrid": name(&tuned.sel_t3),
+            "B0-clutter": name(&tuned.sel_cl),
+            "T_star": name(&tuned.t_star),
+            "S_star": name(&tuned.s_star),
+        },
+        "per_family_scale": per_family,
+        "nref_train": tuned.nref_train,
+        "timings": tuned.timings,
+    });
+    Ok(TuneOutput { record, schedules })
+}
+
+/// 설명 문자열로 기준선 설정을 찾는다(모든 후보 중 정확히 하나여야 한다).
+fn method_by_describe(all: &[Method], s: &str) -> Result<Method, String> {
+    let hits: Vec<&Method> = all.iter().filter(|m| m.describe() == s).collect();
+    match hits.as_slice() {
+        [m] => Ok(**m),
+        [] => Err(format!("REJECT: method {s:?} is not in the candidate grid")),
+        _ => Err(format!(
+            "REJECT: method {s:?} is ambiguous in the candidate grid"
+        )),
+    }
+}
+
+/// 튜닝 기록에서 선택 결과를 읽는다. 후보 격자는 상수 정의에서 다시 만든다.
+fn tuned_from_record(p: &Prologue, rec: &Value) -> Result<Tuned, String> {
+    let sel = rec
+        .get("selections")
+        .ok_or("REJECT: tuning record has no selections")?;
+    let txt = |k: &str| -> Result<String, String> {
+        sel.get(k)
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+            .ok_or_else(|| format!("REJECT: selection {k} missing"))
+    };
+    let b0 = grid_b0();
+    let t1 = grid_t1();
+    let t2 = grid_t2();
+    let t3 = grid_t3();
+    let sel_b0 = method_by_describe(&b0, &txt("B0-static")?)?;
+    let clutter = grid_clutter(sel_b0.scale());
+    let mut all: Vec<Method> = Vec::new();
+    all.extend(&b0);
+    all.extend(&t1);
+    all.extend(&t2);
+    all.extend(&t3);
+    all.extend(&clutter);
+    let mut per_family_scale = Vec::new();
+    for e in rec
+        .get("per_family_scale")
+        .and_then(|v| v.as_array())
+        .ok_or("REJECT: per_family_scale missing")?
+    {
+        let d = e
+            .get("method")
+            .and_then(|v| v.as_str())
+            .ok_or("REJECT: per_family method missing")?;
+        let mb = e
+            .get("M_bar_inner")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(f64::NAN);
+        per_family_scale.push((method_by_describe(&all, d)?, mb));
+    }
+    let f64s = |k: &str| -> Result<Vec<f64>, String> {
+        rec.get(k)
+            .and_then(|v| v.as_array())
+            .ok_or_else(|| format!("REJECT: {k} missing"))?
+            .iter()
+            .map(|x| {
+                x.as_f64()
+                    .ok_or_else(|| format!("REJECT: {k} is not numeric"))
+            })
+            .collect()
+    };
+    let _ = p;
+    Ok(Tuned {
+        sel_b0,
+        sel_t1: method_by_describe(&t1, &txt("T1-diurnal")?)?,
+        sel_t2: method_by_describe(&t2, &txt("T2-recent")?)?,
+        sel_t3: method_by_describe(&t3, &txt("T3-hybrid")?)?,
+        sel_cl: method_by_describe(&clutter, &txt("B0-clutter")?)?,
+        t_star: method_by_describe(&all, &txt("T_star")?)?,
+        s_star: method_by_describe(&all, &txt("S_star")?)?,
+        per_family_scale,
+        candidates_json: rec
+            .get("candidates")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .ok_or("REJECT: candidates missing")?,
+        fold_diag: rec
+            .get("inner_folds_diagnostics")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .ok_or("REJECT: fold diagnostics missing")?,
+        snr: f64s("snr_grid_db")?,
+        snr_log: rec
+            .get("snr_grid_check")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default(),
+        nref_train: f64s("nref_train")?,
+        timings: rec
+            .get("timings")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default(),
+    })
+}
+
+/// 평가 단계. 튜닝하지 않는다. 튜닝 기록과 일정 파일이 재계산 결과와 같고 옵션이 같을 때만 채점한다.
+/// 파일 해시 검사는 `freeze::verify` 가 먼저 한다.
+pub fn evaluate(
+    series: &PsdSeries,
+    opts: &GateOptions,
+    record: &Value,
+    schedules: &Value,
+) -> Result<GateReport, String> {
+    if record.get("stage").and_then(|v| v.as_str()) != Some("tuning")
+        || record.get("eval_values_loaded").and_then(|v| v.as_bool()) != Some(false)
+    {
+        return Err("REJECT: not a tuning record made without evaluation values".into());
+    }
+    let p = match prologue(series, opts) {
+        Ok(p) => p,
+        Err(r) => return Ok(r),
+    };
+    let opt = record
+        .get("options")
+        .ok_or("REJECT: tuning record has no options")?;
+    if opt.get("alpha").and_then(|v| v.as_f64()) != Some(opts.alpha)
+        || opt.get("bootstrap_reps").and_then(|v| v.as_u64()) != Some(opts.reps as u64)
+        || opt.get("quant_step_db").and_then(|v| v.as_f64()) != Some(opts.quant_step_db)
+        || opt.get("holiday_days").and_then(|v| v.as_u64()) != Some(opts.holidays.len() as u64)
+    {
+        return Err("REJECT: evaluation options differ from the tuning record".into());
+    }
+    if schedule_value(&p)? != *schedules {
+        return Err(
+            "REJECT: schedule file differs from the schedules regenerated from the input geometry"
+                .into(),
+        );
+    }
+    let tuned = tuned_from_record(&p, record)?;
+    let mut rep = eval_core(&p, opts, &tuned)?;
+    if let Some(a) = rep.json.get_mut("scope").and_then(|v| v.as_array_mut()) {
+        a.insert(
+            0,
+            json!(
+                "evaluation stage: selections from the tuning record, freeze record hashes verified"
+            ),
+        );
+    }
+    Ok(rep)
 }
 
 fn nan_low(v: f64) -> f64 {

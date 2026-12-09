@@ -15,6 +15,7 @@ pub mod inject;
 pub mod metrics;
 pub mod rng;
 pub mod series;
+pub mod sha256;
 pub mod stats;
 pub mod synth;
 pub mod tiles;

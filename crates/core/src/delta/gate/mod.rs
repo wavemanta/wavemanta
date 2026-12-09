@@ -7,6 +7,7 @@
 
 pub mod baselines;
 pub mod bootstrap;
+pub mod freeze;
 pub mod grid;
 pub mod protocol;
 pub mod quant;
