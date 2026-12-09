@@ -396,6 +396,21 @@ pub fn clutter_p(p_time_s: f64, dt_ms: i64) -> u32 {
     p.clamp(2.0, 65535.0) as u32
 }
 
+/// §7.2 S8: VectorWarp 문자 그대로의 지속 파라미터 `P`(타일-프레임 수)와 누출 나눗수 `L`(§5.2).
+pub const LITERAL_P_FRAMES: u32 = 60;
+pub const LITERAL_LEAK: u32 = 4;
+
+/// §7.2 S8 의 B0-clutter: `P = 60` 타일-프레임, `L = 4`, 퍼짐 방식 `base` 와 `τ_learn` 은 선택된 설정을 따른다.
+/// `P` 는 `clutter_p` 를 거쳐 정해지므로 `p_time_s = 60 · Δt_tile` 로 두어 반올림 뒤 정확히 60 이 되게 한다.
+pub fn literal_clutter(base: Scale, tau_learn: f64, dt_ms: i64) -> Method {
+    Method::Clutter {
+        base,
+        p_time_s: LITERAL_P_FRAMES as f64 * dt_ms as f64 / 1000.0,
+        tau_learn,
+        leak: LITERAL_LEAK,
+    }
+}
+
 /// §5.2 지속 마스크. `z0` 는 B0-static 점수(무효는 NaN), `valid` 는 같은 길이 마스크.
 /// 반환: 마스크된 타일은 −∞, 나머지는 `z0`.
 ///
@@ -720,6 +735,30 @@ mod tests {
         assert_eq!(clutter_p(1800.0, 300_000), 6);
         assert_eq!(clutter_p(12.0 * 3600.0, 300_000), 144);
         assert_eq!(clutter_p(1e9, 1000), 65535);
+    }
+
+    #[test]
+    fn literal_clutter_gives_p_60_frames_and_l_4_for_any_frame_period() {
+        // S8: P = 60 타일-프레임, L = 4. clutter_p 의 반올림을 거쳐도 어떤 Δt_tile 에서든 정확히 60 이 된다.
+        for dt_ms in [
+            500i64, 1000, 10_000, 12_000, 20_000, 70_000, 300_000, 777_777,
+        ] {
+            match literal_clutter(Scale::Q90, 4.5, dt_ms) {
+                Method::Clutter {
+                    base,
+                    p_time_s,
+                    tau_learn,
+                    leak,
+                } => {
+                    assert_eq!(clutter_p(p_time_s, dt_ms), 60, "dt_ms {dt_ms}");
+                    assert_eq!(leak, 4);
+                    assert_eq!(tau_learn, 4.5);
+                    assert_eq!(base, Scale::Q90);
+                }
+                other => panic!("not a clutter method: {other:?}"),
+            }
+        }
+        assert_eq!((LITERAL_P_FRAMES, LITERAL_LEAK), (60, 4));
     }
 
     #[test]

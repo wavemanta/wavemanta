@@ -458,7 +458,7 @@ Implemented (with known-answer tests, section 9.3):
 - Grids and selection: B0 3, T1 4, T2/T3 60, B0-clutter 45 configurations, all scored on inner folds. `T*` is chosen among the temporal baselines, `S*` among B0-static, B0-clutter and the scale grid. Ties go to the first maximum; NaN ranks lowest.
 - Injection (§6): one event per local hour per scored day, log-uniform duration, bandwidth in {1, 2, 4, 8} tiles, amplitude `10^(s/10)·N_ref,e`, core tiles where coverage ≥ 0.5, SNR-grid check (±5 dB shifts, at most 3 per direction).
 - Primary metric M at α = 1e-3 (§7.1): τ is the smallest observed clean score whose weighted count above it is ≤ αW; M is the mean over SNR of the day-weighted event recall.
-- Secondary metrics: S1 (realised FAR), S2 (hourly FAR dispersion V), S3 (training-calibrated τ, section 9.7), S5 (differences to `S*`), S7 (diagnostics), S10 (moving-block bootstrap sensitivity, section 9.7).
+- Secondary metrics: S1 (realised FAR), S2 (hourly FAR dispersion V), S3 (training-calibrated τ, section 9.7), S4, S5 (differences to `S*`), S6, S7 (diagnostics), S8, S9, S10 (moving-block bootstrap sensitivity, section 9.7). S4, S6, S8 and S9 are described in section 9.10.
 - Day-block bootstrap (§8.1): B = 10,000, stratified weekday/weekend-or-holiday (unstratified if a stratum has fewer than 5 days), same weights for all baselines, percentile 95% intervals. One RNG stream seeded `20261205` (`bootstrap.rs`), not a per-replicate seed.
 - Holiday calendar: `--holidays FILE` (one YYYY-MM-DD per line) makes listed days off days, like weekends, for T1 cells, the validity rule and the bootstrap strata (§2.2).
 - σ_min = max(q, 0.1 dB) with `--quant-step-db q` (§5.0); default q = 0.
@@ -467,9 +467,8 @@ Implemented (with known-answer tests, section 9.3):
 - Inner-fold failure: a fold with no valid validation day, or a configuration with a NaN M on a fold, gives NOT EVALUABLE instead of a selection (§3).
 - Decision (§8.2): PASS if `L > 0` and `Δ̂ ≥ 0.05`; KILL if `U < 0.05`; otherwise INCONCLUSIVE; NOT EVALUABLE on the §2.1/§3 checks.
 
-Not implemented (reported in the JSON `not_implemented` field, 12 entries):
+Not implemented (reported in the JSON `not_implemented` field, 7 entries; S4, S6, S8 and S9 were removed from the list when section 9.10 was added):
 
-- S4 (M at α = 1e-4 and 1e-2), S6 (exploratory breakdowns of R(s)), S8 (B0-clutter with VectorWarp's literal constants), S9 (evaluation-window maximum comparator).
 - §8.3 replication after INCONCLUSIVE.
 - §0 freeze procedure, sha256 records and harness blinding (P5).
 - §4 time groups with n_t > 1 (not needed: the frame period here is 300 s).
@@ -632,6 +631,33 @@ $B delta-gate --input D_s7.wmpsd --out D_s7.json
 # controls (release only):
 cargo test --release -p wavemanta-core --test gate_protocol -- --ignored
 ```
+
+### 9.10 Secondary metrics S4, S6, S8 and S9
+
+These four metrics are computed in the evaluation stage (`eval_core`, so the one-shot run and `delta-evaluate` produce identical values) by `crates/core/src/delta/gate/secondary.rs`. They read only the evaluation-window scores and bootstrap replicates that the primary metric already uses. They have no decision power: the outcome (Section 8.2), the tuning record, the schedules, the freeze record and `input_fingerprint` are unchanged, and nothing computed here flows back into tuning, selection or threshold learning. The existing keys of `evaluation` keep their values; four keys are added.
+
+Output keys (all under `evaluation`):
+
+- `S4_M_at_other_alpha`: a list with one entry for `alpha = 1e-4` and one for `alpha = 1e-2`, each with `baselines`: `baseline`, `method`, `tau`, `far_realised`, `far_realised_flag`, `M` for the five selected baselines.
+- `S6_exploratory_breakdowns`: `snr_db`, `tile_class_cuts` (`N_ref_linear`, `B0_static_sigma_db`, `B0_static_sigma_scale`), `ratio_bin_edges_db`, `events_per_snr_total`, and `dimensions`, a list of four (`N_ref_tertile`, `B0_static_sigma_tertile`, `local_hour_of_event_start`, `pre_injection_power_over_N_ref`). Each dimension lists `classes` with `class`, `n_events_per_snr`, `defined`, `frequency_tiles` (tertile dimensions only) and `baselines`: `baseline`, `R_by_snr` (one value per SNR level), `M_class` (mean of the `R_by_snr`).
+- `S8_b0_clutter_literal_constants`: `method`, `P_tile_frames` (60), `P_wall_clock_s`, `L` (4), `tau_learn`, `base_scale`, `M`, `M_ci95`, `tau`, `far_realised`, `b0_clutter_masked_share`, `selected_b0_clutter`, `selected_b0_clutter_M`, `M_minus_selected_b0_clutter` (`point`, `ci95`, `n_used`), `identical_to_selected_configuration`.
+- `S9_evaluation_window_maximum`: `difference`, `ci95`, `n_used`, `M_T_star`, `M_B0_static`, `M_B0_clutter`, `comparator_at_point_estimate`, `decision_power` (`"none"`).
+
+Interpretation list (readings where the draft leaves room; each can change the numbers):
+
+1. **S4 thresholds.** For each α, `τ_b(α)` is searched again over the same clean-run scores (the primary-metric rule of Section 7.1), so a larger α gives a threshold that is not higher and an `M` that does not fall. The two α values are fixed and do not follow `--alpha`. Only the five selected baselines are reported, as point estimates on the full evaluation window; the draft asks for no interval for S4. The `far_realised_flag` uses the Section 7.1 rule (below 0.5 α) at the α of the row.
+2. **S8 configuration.** The scale estimator and `τ_learn` are those of the selected B0-clutter configuration (the scale is the one selected for B0-static, Section 5.2); `P = 60` tile-frames and `L = 4` replace the tuned `P_time` and `L`. `P` enters through `p_time_s = 60 · Δt_tile`, which `clutter_p` turns back into exactly 60 (test `literal_clutter_gives_p_60_frames_and_l_4_for_any_frame_period`). With a long tile-frame, 60 tile-frames are a long time (`P_wall_clock_s`); the draft says tile-frames, so no conversion to VectorWarp's 30 s is made.
+3. **S8 run and interval.** It runs like every evaluated baseline: static part fitted on the full training window, map empty at training day 0, `τ(α)` from its own clean run. Its `M` interval comes from a sixth column of the same bootstrap resamples (the first five columns are unaffected because the resample draw does not depend on the baselines). It takes no part in `T*`, `S*` or the decision.
+4. **S9 comparator.** The maximum is over the selected B0-static and the selected B0-clutter (the two candidates of `S*`), not over `S*` itself. It is taken inside each bootstrap replicate; the point estimate uses the full window. If either `M` is undefined in a replicate, that replicate is excluded from the interval.
+5. **S6 event tile value.** An event is placed in a class by the lower median of the per-tile value (`N_ref(j)` or B0-static `σ_j`) over the distinct frequency tiles that hold its valid core tiles (the `N_ref,e` rule of Section 6.1, restricted to valid core tiles). In channelized data (J = 3) an event occupies one channel, so the value is that channel's.
+6. **S6 tertiles.** Cut points are the lower 1/3 and 2/3 quantiles of the per-tile values over all J frequency tiles from the training window: low is value ≤ first cut, middle is ≤ second cut, high is above. With J = 3 and distinct values each class is one channel. Tied values fall into the lower class and can leave a class empty.
+7. **S6 `σ_j`.** The raw B0-static `σ_j` of the selected scale estimator on the full training window, before the `σ_min` floor.
+8. **S6 hour.** The local civil hour of the event's start `t0` (zone and DST aware). On a DST day this can differ from the elapsed-hour slot used to draw the event in Section 6.2.
+9. **S6 pre-injection ratio.** For each valid core tile the clean tile power `y[k, j]` is divided by `N_ref(j)`; the event value is the lower median of these ratios, in dB. "Pre-injection" is read as the clean series at the event's own tile-frames, not an earlier period. The draft gives no classes, so fixed bins are used: below −3 dB, −3 to 0, 0 to 3, 3 dB and above (`RATIO_EDGES_DB`).
+10. **S6 recall.** `r_e` is taken at each baseline's primary threshold `τ_b(α)`; `R_b(s)` of a class is the mean of `r_e` over the class's events at SNR `s`, seeds pooled, weights 1. No intervals (exploratory). A class without events reports `null` values and `defined = false`; `M_class` is `null` if any level is undefined. The class sizes weighted by `R_by_snr` recompose the primary `R_b(s)` (checked in the tests).
+11. **S6 event order.** Scored events carry no identifier, so classes are attached by reproducing the order of `score_method` (seed, SNR, schedule event). The code checks SNR index and core-tile count of every event and fails the evaluation if they disagree.
+
+Tests: `secondary::tests` (`s4_hand_computed_values_and_monotone_in_alpha`, `s9_takes_the_maximum_inside_each_replicate`, `tertiles_are_one_channel_each_when_j_is_three`, `ratio_bins_follow_the_db_edges`, `class_recall_hand_computed_with_an_empty_class`, `channelized_tertiles_are_one_channel_each_and_hour_is_the_local_start_hour`, `ratio_class_uses_the_pre_injection_power_against_n_ref`), `baselines::tests::literal_clutter_gives_p_60_frames_and_l_4_for_any_frame_period`, and in `gate_protocol`: `s8_literal_clutter_runs_with_p_60_frames_and_l_4`, `s4_m_does_not_fall_when_alpha_grows_and_matches_the_primary_at_1e_3`, `s6_classes_partition_the_events_and_recompose_the_recall`. The ignored `two_stage_run_reproduces_the_one_shot_evaluation` also checks the four keys against the primary values in both reports.
 
 ## 10. Channelized data: NIST `mds2-2553` adapter (draft 0.4, Section 4.1)
 

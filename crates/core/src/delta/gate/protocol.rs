@@ -2,7 +2,7 @@
 //! §6 평가 주입·채점 → §7.1 M → §8.1 부트스트랩 → §8.2 판정. 보고서는 JSON 으로 낸다.
 //!
 //! 이 구현은 합성 데이터 검증용이다: 동결(§0)·매니페스트·시드 파일 해시·블라인드(P5)는 다루지 않는다.
-//! 구현하지 않은 2차 지표와 §8.3 복제 실행은 보고서의 `not_implemented` 에 적는다.
+//! 구현하지 않은 항목(§8.3 복제 실행 등)은 보고서의 `not_implemented` 에 적는다.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
@@ -10,12 +10,13 @@ use std::time::Instant;
 use serde_json::{Value, json};
 
 use super::baselines::{
-    FallbackCounts, Fit, Method, RecentStats, SIGMA_MIN_DB, Scale, run_z_stats,
+    FallbackCounts, Fit, Method, RecentStats, SIGMA_MIN_DB, Scale, literal_clutter, run_z_stats,
 };
 use super::bootstrap::{self, Rep};
 use super::grid::Grid;
 use super::schedule::{DropCounts, Schedule, inject};
 use super::scoring::{Point, Scored, day_clean, event_core, point};
+use super::secondary;
 use super::window::{self, Allocation, InnerFold};
 use crate::delta::series::PsdSeries;
 
@@ -43,11 +44,7 @@ pub const SNR_BASE_DB: [f64; 7] = [-10.0, -5.0, 0.0, 5.0, 10.0, 15.0, 20.0];
 pub const SNR_SHIFT_DB: f64 = 5.0;
 pub const SNR_MAX_SHIFTS: u32 = 3;
 
-pub const NOT_IMPLEMENTED: [&str; 11] = [
-    "S4 M at alpha 1e-4 and 1e-2",
-    "S6 exploratory breakdowns of R(s)",
-    "S8 B0-clutter with VectorWarp literal constants",
-    "S9 evaluation-window maximum comparator",
+pub const NOT_IMPLEMENTED: [&str; 7] = [
     "Section 8.3 replication after INCONCLUSIVE",
     "Section 0 freeze procedure, sha256 records, harness blinding (P5)",
     "Section 4 time groups with n_t > 1 (frame period below 1 s)",
@@ -865,11 +862,22 @@ fn eval_core(p: &Prologue, opts: &GateOptions, tuned: &Tuned) -> Result<GateRepo
             eval_methods.push(*m);
         }
     }
+    // §7.2 S8: 선택된 B0-clutter 의 퍼짐·τ_learn 에 P = 60 타일-프레임, L = 4 를 넣은 설정(같은 평가 실행)
+    let lit_method = match sel_cl {
+        Method::Clutter {
+            base, tau_learn, ..
+        } => literal_clutter(base, tau_learn, g.dt_ms),
+        _ => return Err("selected B0-clutter is not a clutter configuration".into()),
+    };
+    if !eval_methods.contains(&lit_method) {
+        eval_methods.push(lit_method);
+    }
     let outs = par_map(&eval_methods, opts.threads, |m| {
         score_method(g, &eval_prep, m, opts.alpha)
     });
     let find = |m: &Method| outs.iter().position(|o| o.method == *m).expect("evaluated");
     let sel_out: Vec<usize> = selected.iter().map(|(_, m)| find(m)).collect();
+    let lit_out = find(&lit_method);
     let t_idx = selected
         .iter()
         .position(|(_, m)| *m == t_star)
@@ -883,7 +891,16 @@ fn eval_core(p: &Prologue, opts: &GateOptions, tuned: &Tuned) -> Result<GateRepo
     // §8.1 부트스트랩(선택된 다섯 기준선, 같은 재표본)
     let t = Instant::now();
     let boot_scored: Vec<&Scored> = sel_out.iter().map(|&i| &outs[i].scored).collect();
-    let reps = bootstrap::run(&boot_scored, opts.reps, BOOT_SEED, opts.alpha, opts.threads);
+    // 여섯째 열은 S8(문자 그대로의 상수). 재표본은 기준선과 무관하게 뽑히므로 앞 다섯 열의 값은 같다.
+    let mut boot_scored_s8 = boot_scored.clone();
+    boot_scored_s8.push(&outs[lit_out].scored);
+    let reps = bootstrap::run(
+        &boot_scored_s8,
+        opts.reps,
+        BOOT_SEED,
+        opts.alpha,
+        opts.threads,
+    );
     timings.push(
         json!({"stage": "bootstrap", "seconds": t.elapsed().as_secs_f64(), "reps": opts.reps}),
     );
@@ -960,6 +977,53 @@ fn eval_core(p: &Prologue, opts: &GateOptions, tuned: &Tuned) -> Result<GateRepo
             "outcome_changed_from_primary": out_b != outcome,
         }));
     }
+
+    // §7.2 S4, S6, S8, S9(판정에 쓰지 않는다). 평가 구간에서 이미 채점한 값만 읽는다.
+    let arms: Vec<secondary::Arm> = selected
+        .iter()
+        .enumerate()
+        .map(|(b, (name, _))| {
+            let o = &outs[sel_out[b]];
+            secondary::Arm {
+                name,
+                method: o.method.describe(),
+                scored: &o.scored,
+                tau: o.point.tau,
+            }
+        })
+        .collect();
+    let s4_json = secondary::s4_json(&arms);
+    let sigma_idx = match sel_b0.scale() {
+        Scale::Q90 => 1,
+        Scale::Q95 => 2,
+        Scale::Mad | Scale::Floor => 0,
+    };
+    let (ev_labels, ev_cuts) = secondary::label_scored_events(
+        g,
+        &eval_prep.schedules,
+        snr.len(),
+        &eval_prep.nref,
+        &eval_prep.fit.sig_b0[sigma_idx],
+        arms[0].scored,
+    )?;
+    let s6_json = secondary::s6_json(
+        &arms,
+        &ev_labels,
+        &ev_cuts,
+        &eval_prep.nref,
+        &eval_prep.fit.sig_b0[sigma_idx],
+        sel_b0.scale().name(),
+        &snr,
+        opts.alpha,
+    );
+    let s8_json = secondary::s8_json(&outs[lit_out], &outs[sel_out[4]], &reps, 5, 4, g.dt_ms);
+    let s9_json = secondary::s9_json(
+        outs[sel_out[t_idx]].point.m,
+        outs[sel_out[0]].point.m,
+        outs[sel_out[4]].point.m,
+        &reps,
+        (t_idx, 0, 4),
+    );
 
     let eval_json = {
         let mut per_base = Vec::new();
@@ -1050,6 +1114,10 @@ fn eval_core(p: &Prologue, opts: &GateOptions, tuned: &Tuned) -> Result<GateRepo
             "drops_eval": drops_json(&eval_prep.drops()),
             "S3_training_calibrated": s3_rows,
             "S10_block_sensitivity": s10_rows,
+            "S4_M_at_other_alpha": s4_json,
+            "S6_exploratory_breakdowns": s6_json,
+            "S8_b0_clutter_literal_constants": s8_json,
+            "S9_evaluation_window_maximum": s9_json,
             "missing_share_eval": missing_share(g, alloc.eval_start() as usize, alloc.eval_end() as usize),
             "outcome": outcome,
         })

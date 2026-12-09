@@ -252,6 +252,16 @@ impl Scored {
         }
     }
 
+    /// 사건 i 의 `r_e`: 유효 핵심 타일 중 `z ≥ τ` 비율(§7.1). 핵심 타일이 없으면 NaN.
+    pub fn event_recall(&self, i: usize, tau: f64) -> f64 {
+        let e = &self.events[i];
+        if e.core.is_empty() {
+            f64::NAN
+        } else {
+            count_ge(&e.core, tau) as f64 / e.core.len() as f64
+        }
+    }
+
     /// 사건의 날짜 자리. 날짜 자리는 `days` 순서이므로 `day_slot` 을 그대로 쓴다.
     fn events_day_index(&self, e: &EventScored) -> usize {
         e.day_slot

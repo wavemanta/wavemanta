@@ -13,4 +13,5 @@ pub mod protocol;
 pub mod quant;
 pub mod schedule;
 pub mod scoring;
+pub mod secondary;
 pub mod window;

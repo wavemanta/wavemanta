@@ -204,6 +204,8 @@ fn two_stage_run_reproduces_the_one_shot_evaluation() {
         two.json["selections"]["T_star"],
         one.json["selections"]["T_star"]
     );
+    check_secondary_keys(&one.json);
+    check_secondary_keys(&two.json);
     // 학습 구간 값이 하나라도 다른 입력은 평가 단계가 거부한다
     let mut tampered = s.clone();
     tampered.db[5] += 1.0;
@@ -211,6 +213,86 @@ fn two_stage_run_reproduces_the_one_shot_evaluation() {
         .err()
         .expect("tampered training value must be rejected");
     assert!(err.contains("pre_eval_sha256"), "{err}");
+}
+
+/// 보고서의 S4·S6·S8·S9 키가 주지표와 서로 맞는지 확인한다(한 번 실행과 단계 분리 평가가 같이 쓴다).
+fn check_secondary_keys(report: &serde_json::Value) {
+    let ev = &report["evaluation"];
+    let base = ev["baselines"].as_array().unwrap();
+    let f = |v: &serde_json::Value| v.as_f64().unwrap();
+    // 구현한 항목은 미구현 목록에 없다
+    for t in report["not_implemented"].as_array().unwrap() {
+        let t = t.as_str().unwrap();
+        assert!(
+            !["S4 ", "S6 ", "S8 ", "S9 "]
+                .iter()
+                .any(|p| t.starts_with(p)),
+            "{t}"
+        );
+    }
+    // S4: α 가 커지면 M 이 줄지 않는다
+    let s4 = ev["S4_M_at_other_alpha"].as_array().unwrap();
+    assert_eq!(s4.len(), 2);
+    assert_eq!(f(&s4[0]["alpha"]), 1e-4);
+    assert_eq!(f(&s4[1]["alpha"]), 1e-2);
+    for (b, row) in base.iter().enumerate() {
+        assert_eq!(s4[0]["baselines"][b]["baseline"], row["baseline"]);
+        let (lo, mid, hi) = (
+            f(&s4[0]["baselines"][b]["M"]),
+            f(&row["M"]),
+            f(&s4[1]["baselines"][b]["M"]),
+        );
+        assert!(
+            lo <= mid + 1e-12 && mid <= hi + 1e-12,
+            "{b}: {lo} {mid} {hi}"
+        );
+    }
+    // S8: 상수가 60 · 4 로 들어갔다
+    let s8 = &ev["S8_b0_clutter_literal_constants"];
+    assert_eq!(s8["P_tile_frames"], 60);
+    assert_eq!(s8["L"], 4);
+    assert!(f(&s8["M"]).is_finite());
+    // S9: 점 추정은 T* 와 두 B0 의 주지표에서 나온다
+    let m_of = |name: &str| f(&base.iter().find(|r| r["baseline"] == name).unwrap()["M"]);
+    let t_star = ev["T_star"].as_str().unwrap();
+    let m_t = f(&base.iter().find(|r| r["method"] == t_star).unwrap()["M"]);
+    let s9 = &ev["S9_evaluation_window_maximum"];
+    let want = m_t - m_of("B0-static").max(m_of("B0-clutter"));
+    assert!((f(&s9["difference"]) - want).abs() < 1e-12);
+    assert!(f(&s9["ci95"][0]) <= f(&s9["ci95"][1]));
+    assert_eq!(s9["decision_power"], "none");
+    // S6: 차원마다 등급이 사건을 나누고, 사건 수로 가중한 R(s) 는 주지표의 R(s) 와 같다
+    let s6 = &ev["S6_exploratory_breakdowns"];
+    let total = s6["events_per_snr_total"].as_u64().unwrap();
+    let dims = s6["dimensions"].as_array().unwrap();
+    assert_eq!(dims.len(), 4);
+    for d in dims {
+        let classes = d["classes"].as_array().unwrap();
+        let n: u64 = classes
+            .iter()
+            .map(|c| c["n_events_per_snr"].as_u64().unwrap())
+            .sum();
+        assert_eq!(n, total, "{}", d["dimension"]);
+        for (b, row) in base.iter().enumerate() {
+            for s in 0..7 {
+                let comp: f64 = classes
+                    .iter()
+                    .filter(|c| c["defined"] == true)
+                    .map(|c| {
+                        c["n_events_per_snr"].as_u64().unwrap() as f64
+                            * f(&c["baselines"][b]["R_by_snr"][s])
+                    })
+                    .sum::<f64>()
+                    / total as f64;
+                let r = f(&row["recall_by_snr"][s]["R"]);
+                assert!(
+                    (comp - r).abs() < 1e-9,
+                    "{} b{b} s{s}: {comp} vs {r}",
+                    d["dimension"]
+                );
+            }
+        }
+    }
 }
 
 #[test]
@@ -341,6 +423,149 @@ fn b0_static_pipeline_on_noise_has_known_properties() {
     }
     let m: f64 = p.recall.iter().sum::<f64>() / 7.0;
     assert!((p.m - m).abs() < 1e-12);
+}
+
+/// 64 일 잡음 격자에서 B0-static, 문자 그대로의 B0-clutter 를 평가 구간에서 채점한다(S4·S6·S8 시험의 공통 준비).
+fn small_eval() -> (Grid, protocol::Prepared) {
+    let s = noisy_series(64, 3);
+    let g = Grid::build(&s).unwrap();
+    let a = window::allocate(g.n_days as u32).unwrap();
+    let prep = protocol::prepare(
+        &g,
+        0..a.train as usize,
+        a.eval_start() as usize..a.eval_end() as usize,
+        &EVAL_SEEDS,
+        &SNR_BASE_DB,
+    )
+    .unwrap();
+    (g, prep)
+}
+
+#[test]
+fn s8_literal_clutter_runs_with_p_60_frames_and_l_4() {
+    use wavemanta_core::delta::gate::baselines::{clutter_mask, literal_clutter, run_z};
+    let (g, prep) = small_eval();
+    let tau_learn = 4.5;
+    let m = literal_clutter(Scale::Mad, tau_learn, g.dt_ms);
+    let z = run_z(&g, &g.x, &prep.fit, &m, prep.run_end);
+    // 같은 B0-static 점수에 P = 60, L = 4 를 직접 넣은 마스크와 완전히 같아야 한다
+    let z0 = run_z(
+        &g,
+        &g.x,
+        &prep.fit,
+        &Method::B0 { scale: Scale::Mad },
+        prep.run_end,
+    );
+    let direct = clutter_mask(
+        &z0,
+        &g.valid[..prep.run_end * g.j_count],
+        g.j_count,
+        60,
+        tau_learn,
+        4,
+        g.channelized,
+    );
+    assert_eq!(z.len(), direct.len());
+    assert!(
+        z.iter()
+            .zip(&direct)
+            .all(|(a, b)| a == b || (a.is_nan() && b.is_nan())),
+        "literal clutter differs from the mask with P = 60, L = 4"
+    );
+    // 마스크가 실제로 일어나는 설정이어야 시험이 의미가 있다(P = 59 와는 다르다)
+    let other = clutter_mask(
+        &z0,
+        &g.valid[..prep.run_end * g.j_count],
+        g.j_count,
+        59,
+        tau_learn,
+        4,
+        g.channelized,
+    );
+    let masked = |v: &[f64]| v.iter().filter(|x| **x == f64::NEG_INFINITY).count();
+    assert!(
+        masked(&direct) <= masked(&other),
+        "P = 60 masks no more than P = 59"
+    );
+}
+
+#[test]
+fn s4_m_does_not_fall_when_alpha_grows_and_matches_the_primary_at_1e_3() {
+    use wavemanta_core::delta::gate::scoring::point;
+    use wavemanta_core::delta::gate::secondary::S4_ALPHAS;
+    let (g, prep) = small_eval();
+    let out = protocol::score_method(&g, &prep, &Method::B0 { scale: Scale::Mad }, ALPHA);
+    let lo = point(&out.scored, S4_ALPHAS[0]);
+    let mid = point(&out.scored, ALPHA);
+    let hi = point(&out.scored, S4_ALPHAS[1]);
+    assert_eq!(
+        mid.m, out.point.m,
+        "alpha 1e-3 must reproduce the primary M"
+    );
+    assert!(lo.tau >= mid.tau && mid.tau >= hi.tau);
+    assert!(
+        lo.m <= mid.m + 1e-12 && mid.m <= hi.m + 1e-12,
+        "{} {} {}",
+        lo.m,
+        mid.m,
+        hi.m
+    );
+    assert!(
+        lo.m < hi.m,
+        "the three alphas should give different M on this grid"
+    );
+    assert!(hi.far_realised <= S4_ALPHAS[1] + 1e-12);
+}
+
+#[test]
+#[allow(clippy::type_complexity, clippy::needless_range_loop)]
+fn s6_classes_partition_the_events_and_recompose_the_recall() {
+    use wavemanta_core::delta::gate::secondary::{class_recall, label_scored_events};
+    let (g, prep) = small_eval();
+    let out = protocol::score_method(&g, &prep, &Method::B0 { scale: Scale::Mad }, ALPHA);
+    let n_snr = SNR_BASE_DB.len();
+    let (labels, _cuts) = label_scored_events(
+        &g,
+        &prep.schedules,
+        n_snr,
+        &prep.nref,
+        &prep.fit.sig_b0[0],
+        &out.scored,
+    )
+    .unwrap();
+    assert_eq!(labels.len(), out.scored.events.len());
+    let per_snr = labels.len() / n_snr;
+    let dims: [(
+        usize,
+        fn(&wavemanta_core::delta::gate::secondary::EventClass) -> usize,
+    ); 4] = [
+        (3, |c| c.nref),
+        (3, |c| c.sigma),
+        (24, |c| c.hour),
+        (4, |c| c.ratio),
+    ];
+    for (n_classes, pick) in dims {
+        let lab: Vec<usize> = labels.iter().map(pick).collect();
+        let (n, r) = class_recall(&out.scored, out.point.tau, &lab, n_classes);
+        assert_eq!(
+            n.iter().sum::<usize>(),
+            per_snr,
+            "classes must partition the events"
+        );
+        // 등급별 R(s) 를 사건 수로 가중하면 주지표의 R(s) 가 나온다
+        for s in 0..n_snr {
+            let comp: f64 = (0..n_classes)
+                .filter(|&c| n[c] > 0)
+                .map(|c| n[c] as f64 * r[c][s])
+                .sum::<f64>()
+                / per_snr as f64;
+            assert!(
+                (comp - out.point.recall[s]).abs() < 1e-9,
+                "snr {s}: {comp} vs {}",
+                out.point.recall[s]
+            );
+        }
+    }
 }
 
 // ---- 대조 시험(양성·귀무): 전체 튜닝을 돌리므로 릴리스 빌드에서만 실행한다 ----
