@@ -11,7 +11,7 @@
 | Hypothesis | `ASSUMPTIONS.md` H1 |
 | Decision record | `docs/adr/0006-rf-delta-gate-protocol.md` (Status: Proposed) |
 | Frozen | No. Freeze record: none |
-| Dataset | NIST `mds2-2553`, raw `time series`, site 00, 2.4 GHz (chosen by the project owner, 2026-12-09). Not yet verified or inspected |
+| Dataset | NIST `mds2-2553`, raw `time series`, site 00, 2.4 GHz (chosen by the project owner, 2026-12-09). sha256 verified 2026-12-09; only timestamps and frequencies inspected, no power values |
 | Author | Agent draft (Claude Code), from a task delegated by the coordinating V0.3 session. Not approved by the project owner |
 
 ## 0. Pre-registration principles
@@ -93,15 +93,15 @@ freeze (not a pass).
 | Dataset id, revision, manifest path | NIST `mds2-2553` 1.0.0, `time series/00.tar.gz` (not noise-subtracted), `datasets/manifests/nist-covid-occupancy.toml` |
 | Site id and environment class (dense urban / urban / suburban / other) | 00; suburban residential (dataset description) |
 | Local time zone (IANA) | `America/Denver`. Timestamps are local; they are converted to UTC and the repeated hour at the end of daylight saving time is marked invalid |
-| Weekend days and public-holiday calendar used for T1 | DATA-FILL |
+| Weekend days and public-holiday calendar used for T1 | Saturday, Sunday and US federal holidays (2020-09-07, 2020-10-12 inside the span) |
 | Band `[f_lo, f_hi]`, bin width, number of bins `N_bins` | 2.4 GHz: three separate 4 MHz channels at 2412, 2437 and 2462 MHz (Section 4.1) |
-| Native frame period `Δt` | DATA-FILL |
-| Detector type of the stored values (linear average, dB average, max-hold, peak) | DATA-FILL |
+| Native frame period `Δt` | Irregular sweep; interval between visits to a channel: median 9.65 s, 99th percentile 18.26 s (Section 4.1) |
+| Detector type of the stored values (linear average, dB average, max-hold, peak) | Linear average (dataset README) |
 | Units; quantization step `q` of stored values | Linear mW, average per 0.5 ms (dataset README); `q`: DATA-FILL |
-| Receiver configuration changes inside the candidate span | DATA-FILL |
-| Available span `A` (Section 3) and fold dates, local and UTC: train, gap, evaluation; each inner fold's fit, gap and validation | DATA-FILL |
-| Missing-data share per window (evaluation window: from metadata only) | DATA-FILL |
-| Tile parameters `n_f`, `n_t`, `Δt_tile`, number of frequency tiles `J` (Section 4) | DATA-FILL (computed) |
+| Receiver configuration changes inside the candidate span | None documented; **unverified** |
+| Available span `A` (Section 3) and fold dates, local and UTC: train, gap, evaluation; each inner fold's fit, gap and validation | `A` = 63 (2020-08-24 to 2020-10-25). Train 2020-08-24 to 09-27 (35 days), gap 09-28, evaluation 09-29 to 10-25 (27 days). `K` = 1: fit 08-24 to 09-19, gap 09-20, validation 09-21 to 09-27. Local days start at 06:00 UTC (no daylight saving change in the span) |
+| Missing-data share per window (evaluation window: from metadata only) | Tiles without a visit: train 0.08 %, gap 0.00 %, evaluation 0.01 %. All 63 days valid (evaluation: 19 weekdays, 8 weekend days, before the holiday rule) |
+| Tile parameters `n_f`, `n_t`, `Δt_tile`, number of frequency tiles `J` (Section 4) | `Δt_tile` = 20 s, `J` = 3 (Section 4.1) |
 | `N_ref(j)` file and sha256 (Section 6.1) | DATA-FILL (computed) |
 | Injection schedule files and sha256 (Section 6.2) | DATA-FILL (computed) |
 | SNR-grid check result and grid shift, if any (Section 6.3) | DATA-FILL (computed) |
@@ -121,7 +121,7 @@ the data:
 
 Applied on 2026-12-09 to `mds2-2553`: site 00 (63 consecutive days at 80 % or
 more of the expected rows, 2020-08-24 to 2020-10-25; next is site 07 with 56),
-estimated from the histogram timestamps; to be re-checked on the raw series.
+and re-checked on the raw series (same 63 days).
 
 Selecting by observed temporal variability, occupancy or any baseline result
 would bias the comparison toward one baseline family, so it is not allowed.
@@ -167,6 +167,9 @@ All boundaries are local midnights (site time zone).
 - Gap: exactly 1 day.
 - The evaluation window must have at least 10 valid days, of which at least
   7 weekdays and at least 3 weekend or holiday days; otherwise NOT EVALUABLE.
+- An inner fold without any valid validation day, or without a defined
+  primary metric, also gives NOT EVALUABLE: no configuration is selected from
+  undefined scores.
 - Days after the evaluation window are reserved for the single replication
   allowed after INCONCLUSIVE (Section 8.3) and are not inspected before then.
 
@@ -957,3 +960,5 @@ no code copied.
 | 2026-12-05 | 0.2-draft | Static comparator `S*` selected on training data like `T*` (evaluation maximum moved to S9); rolling inner folds; training minimum 35 days and explicit length allocation; single `α`; SNR grid only shifted, before tuning; replication rules and multiplicity; lower-median, tie, schedule and T2 timing rules; Section 9.2 and 9.3 limitations stated; P7, P8 added | Independent review of 0.1-draft by a separate agent | No (no dataset selected) | Agent (Claude Code); not approved |
 | 2026-12-09 | 0.3-draft | Scale estimator becomes a tuned choice (`mad`, `q90`, `q95`; `floor` for time-local baselines), B0-static included so both sides are tuned alike; T3-hybrid added (P2); SNR-grid check uses the `mad` forms; S5 extended | Synthetic harness results (`docs/v0.3/harness.md` Section 5.3): an hour-local MAD loses to B0 under bursty occupancy, with and without a daily cycle. No training-window or evaluation data involved | No (no dataset selected) | Agent (Claude Code, coordinating session); not approved |
 | 2026-12-09 | 0.4-draft | Rules for channelized data (Section 4.1); "valid span" defined (Section 2.3); DATA-FILL filled for `mds2-2553` site 00 where known | Dataset chosen by the project owner. Based on the dataset README and histogram timestamps; no power values read | No | Agent (Claude Code, coordinating session); rules not approved |
+| 2026-12-09 | 0.4-draft | DATA-FILL from raw timestamps. Section 3 "span" read as consecutive calendar days with data (Section 2.1, contiguous calendar time), partial first and last days excluded; US federal holidays chosen for T1 | Raw series downloaded; only time and frequency columns parsed | No | Agent (Claude Code, coordinating session); not approved |
+| 2026-12-09 | 0.4-draft | Inner folds without a defined metric give NOT EVALUABLE (Section 3) | Independent code review: the harness selected the first grid entry when every inner score was undefined | No | Agent (Claude Code, coordinating session); not approved |

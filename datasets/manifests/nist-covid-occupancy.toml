@@ -32,3 +32,19 @@ contents = [
   { path = "histograms/12.csv.gz", size_bytes = 11154319, sha256 = "a40f30586851727d3f7ae69d8d48c47e10b3251bd3521c08613ff866ff1bb2ce" },
   { path = "histograms/hospital.csv.gz", size_bytes = 58831, sha256 = "0239fa5cd65163c92c07334866c0b8bafd6a4a014327ca0bb9833b96f49e9246" },
 ]
+
+# 2026-12-09 사용자 승인으로 받은 원본 시계열(사이트 00). 로컬 sha256 일치 확인.
+# 시각·주파수 열만 읽었다. 전력 열은 freeze 전에는 학습·간격 구간(2020-09-28 까지)만 읽는다.
+[[files]]
+path = "time series/00.tar.gz"
+size_bytes = 7769636026
+sha256 = "31dc42b52b81be64fffe5203d79d975f01123b444f57c627a85d4c85bfa82573"
+member_count = 119
+role = "H1 1차 데이터: 방문(dwell)별 전력 시계열, 잡음 미차감"
+format_notes = [
+  "파일명 '00 <생성 시각>.csv', 압축 안 순서는 날짜순이 아니다",
+  "머리글 'Time,Frequency,Sweep,...'. 이후 열은 dwell 안 시간 구간별 평균 전력(mW)",
+  "Time 은 현지 시각(America/Denver), 예: 2020-08-13 19:52:24.020999",
+  "Frequency 는 유효숫자 3자리 표기: 2412→2.41e+03, 2437→2.44e+03, 2462→2.46e+03 (README 에는 없는 형식)",
+  "21개 채널의 방문 수가 모두 982,092 로 같다. 채널 방문 간격 중앙값 9.65 s, p99 18.26 s",
+]
