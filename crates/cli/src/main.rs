@@ -234,8 +234,6 @@ struct DeltaTuneArgs {
 #[derive(Args)]
 struct DeltaFreezeArgs {
     #[arg(long)]
-    input: PathBuf,
-    #[arg(long)]
     prereg: PathBuf,
     #[arg(long)]
     tuning: PathBuf,
@@ -892,7 +890,6 @@ fn delta_freeze(a: DeltaFreezeArgs) -> Res<()> {
             prereg: &std::fs::read(&a.prereg)?,
             tuning: &std::fs::read(&a.tuning)?,
             schedules: &std::fs::read(&a.schedules)?,
-            input: &std::fs::read(&a.input)?,
             holidays: hol.as_deref(),
         },
         &commit,
@@ -922,7 +919,6 @@ fn delta_evaluate(a: DeltaEvaluateArgs) -> Res<()> {
             prereg: &std::fs::read(&c.prereg)?,
             tuning: &tuning_bytes,
             schedules: &sched_bytes,
-            input: &std::fs::read(&c.input)?,
             holidays: hol.as_deref(),
         },
     )?;
@@ -933,6 +929,10 @@ fn delta_evaluate(a: DeltaEvaluateArgs) -> Res<()> {
     let report = protocol::evaluate(&s, &opts, &record, &schedules)?;
     let mut v = report.json;
     v["input"] = serde_json::json!(c.input.display().to_string());
+    v["input_sha256"] = serde_json::json!(wavemanta_core::delta::sha256::sha256_hex(
+        &std::fs::read(&c.input)?
+    ));
+    v["freeze_record"] = freeze.clone();
     if let Some(p) = &a.out {
         std::fs::write(p, serde_json::to_string_pretty(&v)?)?;
     }

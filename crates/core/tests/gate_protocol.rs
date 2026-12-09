@@ -149,13 +149,11 @@ fn two_stage_run_reproduces_the_one_shot_evaluation() {
     let rec_bytes = serde_json::to_vec_pretty(&out.record).unwrap();
     let sch_bytes = serde_json::to_vec_pretty(&out.schedules).unwrap();
     let prereg = b"prereg fixture";
-    let input_bytes = serde_json::to_vec(&s.timestamps_ms).unwrap();
     let fz = freeze_record(
         &FreezeInputs {
             prereg,
             tuning: &rec_bytes,
             schedules: &sch_bytes,
-            input: &input_bytes,
             holidays: None,
         },
         "0000000000000000000000000000000000000000",
@@ -167,7 +165,6 @@ fn two_stage_run_reproduces_the_one_shot_evaluation() {
             prereg,
             tuning: &rec_bytes,
             schedules: &sch_bytes,
-            input: &input_bytes,
             holidays: None,
         },
     )
@@ -184,6 +181,50 @@ fn two_stage_run_reproduces_the_one_shot_evaluation() {
         two.json["selections"]["T_star"],
         one.json["selections"]["T_star"]
     );
+    // 학습 구간 값이 하나라도 다른 입력은 평가 단계가 거부한다
+    let mut tampered = s.clone();
+    tampered.db[5] += 1.0;
+    let err = protocol::evaluate(&tampered, &opts, &rec, &sch)
+        .err()
+        .expect("tampered training value must be rejected");
+    assert!(err.contains("pre_eval_sha256"), "{err}");
+}
+
+#[test]
+fn input_fingerprint_binds_rows_before_the_evaluation_only() {
+    let s = noisy_series(64, 8);
+    let per_day = 96usize;
+    let eval_start = BASE_MS + 36 * MS_PER_DAY;
+    let base = protocol::input_fingerprint(&s, eval_start);
+    assert_eq!(base["pre_eval_rows"], 36 * per_day);
+    assert_eq!(base["all_rows"], 64 * per_day);
+    // 평가 구간을 가린 파일(튜닝 입력)과 전체 파일(평가 입력)의 지문은 같다
+    let masked = masked_eval(&s, 36);
+    assert_eq!(protocol::input_fingerprint(&masked, eval_start), base);
+    // 평가 구간 이전의 마지막 칸이 바뀌면 달라진다
+    let mut a = s.clone();
+    a.db[36 * per_day * a.n_bins - 1] += 0.5;
+    let fa = protocol::input_fingerprint(&a, eval_start);
+    assert_ne!(fa["pre_eval_sha256"], base["pre_eval_sha256"]);
+    assert_eq!(fa["all_timestamps_sha256"], base["all_timestamps_sha256"]);
+    // 평가 구간 이전 칸이 결측으로 바뀌어도 달라진다
+    let mut b = s.clone();
+    b.db[0] = f32::NAN;
+    assert_ne!(
+        protocol::input_fingerprint(&b, eval_start)["pre_eval_sha256"],
+        base["pre_eval_sha256"]
+    );
+    // 평가 구간의 첫 칸이 바뀌는 것은 지문에 영향이 없다
+    let mut c = s.clone();
+    c.db[36 * per_day * c.n_bins] += 0.5;
+    assert_eq!(protocol::input_fingerprint(&c, eval_start), base);
+    // 프레임 격자(행 시각)가 다르면 달라진다
+    let mut d = s.clone();
+    d.timestamps_ms.pop();
+    d.db.truncate(d.timestamps_ms.len() * d.n_bins);
+    let fd = protocol::input_fingerprint(&d, eval_start);
+    assert_ne!(fd["all_timestamps_sha256"], base["all_timestamps_sha256"]);
+    assert_eq!(fd["pre_eval_sha256"], base["pre_eval_sha256"]);
 }
 
 #[test]
@@ -193,7 +234,6 @@ fn freeze_check_rejects_missing_record_and_changed_files() {
         prereg: b"p",
         tuning,
         schedules: b"sch",
-        input: b"in",
         holidays: None,
     };
     // 동결 기록 없음

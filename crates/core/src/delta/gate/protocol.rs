@@ -1118,6 +1118,46 @@ fn schedule_value(p: &Prologue) -> Result<Value, String> {
     }))
 }
 
+/// 평가 구간의 첫 프레임 시각(UTC ms).
+fn eval_start_ms(p: &Prologue) -> i64 {
+    p.g.frame_ts[p.g.day_frame0[p.alloc.eval_start() as usize]]
+}
+
+/// 입력 지문. 동결 시점에는 평가 값이 든 파일이 있을 수 없으므로 파일 해시로는 두 단계의 입력을 묶지 못한다.
+/// 대신 평가 구간 이전 행(시각·값)의 해시와 전체 행 시각의 해시를 튜닝 기록에 남기고, 평가 단계가 자기
+/// 입력에서 다시 계산해 비교한다. 평가 구간의 값은 지문에 들어가지 않는다.
+pub fn input_fingerprint(series: &PsdSeries, eval_start_ms: i64) -> Value {
+    use crate::delta::sha256::sha256_hex;
+    let nb = series.n_bins;
+    let rows = series.timestamps_ms.partition_point(|&t| t < eval_start_ms);
+    let mut buf = Vec::with_capacity(16 + rows * (8 + 4 * nb));
+    buf.extend_from_slice(&(nb as u64).to_le_bytes());
+    buf.extend_from_slice(&(rows as u64).to_le_bytes());
+    for r in 0..rows {
+        buf.extend_from_slice(&series.timestamps_ms[r].to_le_bytes());
+        for &v in &series.db[r * nb..(r + 1) * nb] {
+            // 결측(NaN)은 비트 표현이 여러 가지라 하나로 맞춘다
+            let bits = if v.is_nan() {
+                0x7fc0_0000u32
+            } else {
+                v.to_bits()
+            };
+            buf.extend_from_slice(&bits.to_le_bytes());
+        }
+    }
+    let mut ts = Vec::with_capacity(8 * series.timestamps_ms.len());
+    for &t in &series.timestamps_ms {
+        ts.extend_from_slice(&t.to_le_bytes());
+    }
+    json!({
+        "eval_start_utc_ms": eval_start_ms,
+        "pre_eval_rows": rows,
+        "pre_eval_sha256": sha256_hex(&buf),
+        "all_rows": series.timestamps_ms.len(),
+        "all_timestamps_sha256": sha256_hex(&ts),
+    })
+}
+
 /// 튜닝 단계. 학습·간격 구간만 읽는다. 평가 구간에 유효 값이 있으면 거부한다.
 pub fn tune(series: &PsdSeries, opts: &GateOptions) -> Result<TuneOutput, String> {
     let p = match prologue(series, opts) {
@@ -1167,6 +1207,7 @@ pub fn tune(series: &PsdSeries, opts: &GateOptions) -> Result<TuneOutput, String
         },
         "per_family_scale": per_family,
         "nref_train": tuned.nref_train,
+        "input_fingerprint": input_fingerprint(series, eval_start_ms(&p)),
         "timings": tuned.timings,
     });
     Ok(TuneOutput { record, schedules })
@@ -1295,6 +1336,24 @@ pub fn evaluate(
         || opt.get("holiday_days").and_then(|v| v.as_u64()) != Some(opts.holidays.len() as u64)
     {
         return Err("REJECT: evaluation options differ from the tuning record".into());
+    }
+    // 평가 입력의 평가 구간 이전 부분과 프레임 격자가 튜닝 입력과 같아야 한다
+    let fp = input_fingerprint(series, eval_start_ms(&p));
+    let rec_fp = record
+        .get("input_fingerprint")
+        .ok_or("REJECT: tuning record has no input fingerprint")?;
+    for key in [
+        "eval_start_utc_ms",
+        "pre_eval_rows",
+        "pre_eval_sha256",
+        "all_rows",
+        "all_timestamps_sha256",
+    ] {
+        if rec_fp.get(key) != Some(&fp[key]) {
+            return Err(format!(
+                "REJECT: input differs from the tuning input outside the evaluation values ({key})"
+            ));
+        }
     }
     if schedule_value(&p)? != *schedules {
         return Err(
