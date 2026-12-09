@@ -1,7 +1,7 @@
 # ADR-0006: Pre-registered protocol for the RF Delta gate (V0.3, H1)
 
 - Status: Proposed
-- Date: 2026-12-05 (updated 2026-12-09 for protocol draft 0.3)
+- Date: 2026-12-05 (updated 2026-12-09 for protocol draft 0.4)
 - Decided by: **not decided.** Awaiting the project owner's approval.
 - Drafted by: an agent (Claude Code session on branch
   `claude/v03-preregistration-8459ac`), on a task delegated by the
@@ -31,13 +31,14 @@
   delay–Doppler grid that blocks track births and retires stationary tracks.
   It does not subtract a background, it is online rather than static, and it
   has no time-of-day structure.
-- No dataset has been selected yet (`ASSUMPTIONS.md` D5 is open), so
-  data-dependent values must stay open while everything else is fixed in
-  advance.
+- At drafting time no dataset had been selected, so data-dependent values stay
+  open while everything else is fixed in advance. On 2026-12-09 the project
+  owner chose NIST `mds2-2553` (2.4 GHz, site 00), whose three separate
+  channels need the rules of protocol Section 4.1.
 
 ## Decision (proposed)
 
-Adopt `docs/v0.3/preregistration.md` (draft 0.3) as the protocol for H1,
+Adopt `docs/v0.3/preregistration.md` (draft 0.4) as the protocol for H1,
 frozen before any evaluation-window value is loaded. If this ADR and the
 protocol differ, the protocol text applies. Main elements:
 
@@ -109,6 +110,8 @@ helps baselines with a tight time-local scale.
 | Band and site selection rule | Agent | Proposal |
 | Tuned scale estimator and T3-hybrid (draft 0.3), after synthetic harness results | Agent (coordinating session) | Proposal |
 | Change proposals (protocol Section 11.2) | Agent | P2 applied in draft 0.3; P1 and P3–P8 open, not applied |
+| Dataset: `mds2-2553` raw time series, site 00, 2.4 GHz | Agent recommendation (including the "valid span" reading); chosen by the project owner, 2026-12-09 | Decided |
+| Rules for channelized data (protocol Section 4.1) | Agent | Proposal |
 | Acceptance of this ADR and freeze | Project owner | Pending |
 
 ## Alternatives considered

@@ -7,11 +7,11 @@
 
 | Field | Value |
 |---|---|
-| Protocol version | 0.3-draft, 2026-12-09 |
+| Protocol version | 0.4-draft, 2026-12-09 |
 | Hypothesis | `ASSUMPTIONS.md` H1 |
 | Decision record | `docs/adr/0006-rf-delta-gate-protocol.md` (Status: Proposed) |
 | Frozen | No. Freeze record: none |
-| Dataset | Not selected (DATA-FILL). Candidate: NIST SEA-DATA, `ASSUMPTIONS.md` D5 (open) |
+| Dataset | NIST `mds2-2553`, raw `time series`, site 00, 2.4 GHz (chosen by the project owner, 2026-12-09). Not yet verified or inspected |
 | Author | Agent draft (Claude Code), from a task delegated by the coordinating V0.3 session. Not approved by the project owner |
 
 ## 0. Pre-registration principles
@@ -90,14 +90,14 @@ freeze (not a pass).
 
 | Field | Value |
 |---|---|
-| Dataset id, revision, manifest path | DATA-FILL |
-| Site id and environment class (dense urban / urban / suburban / other) | DATA-FILL |
-| Local time zone (IANA) | DATA-FILL |
+| Dataset id, revision, manifest path | NIST `mds2-2553` 1.0.0, `time series/00.tar.gz` (not noise-subtracted), `datasets/manifests/nist-covid-occupancy.toml` |
+| Site id and environment class (dense urban / urban / suburban / other) | 00; suburban residential (dataset description) |
+| Local time zone (IANA) | `America/Denver`. Timestamps are local; they are converted to UTC and the repeated hour at the end of daylight saving time is marked invalid |
 | Weekend days and public-holiday calendar used for T1 | DATA-FILL |
-| Band `[f_lo, f_hi]`, bin width, number of bins `N_bins` | DATA-FILL |
+| Band `[f_lo, f_hi]`, bin width, number of bins `N_bins` | 2.4 GHz: three separate 4 MHz channels at 2412, 2437 and 2462 MHz (Section 4.1) |
 | Native frame period `Δt` | DATA-FILL |
 | Detector type of the stored values (linear average, dB average, max-hold, peak) | DATA-FILL |
-| Units; quantization step `q` of stored values | DATA-FILL |
+| Units; quantization step `q` of stored values | Linear mW, average per 0.5 ms (dataset README); `q`: DATA-FILL |
 | Receiver configuration changes inside the candidate span | DATA-FILL |
 | Available span `A` (Section 3) and fold dates, local and UTC: train, gap, evaluation; each inner fold's fit, gap and validation | DATA-FILL |
 | Missing-data share per window (evaluation window: from metadata only) | DATA-FILL |
@@ -116,7 +116,12 @@ the data:
 1. Band priority: 2.400–2.4835 GHz ISM; 5.725–5.850 GHz; 902–928 MHz or
    863–870 MHz ISM; 433 MHz ISM; then any other band, largest overlap with
    these first.
-2. Ties: longest valid span by metadata, then lexical site id.
+2. Ties: longest valid span by metadata, then lexical site id. A valid span is
+   a run of consecutive valid days (Section 2.4), estimated from timestamps.
+
+Applied on 2026-12-09 to `mds2-2553`: site 00 (63 consecutive days at 80 % or
+more of the expected rows, 2020-08-24 to 2020-10-25; next is site 07 with 56),
+estimated from the histogram timestamps; to be re-checked on the raw series.
 
 Selecting by observed temporal variability, occupancy or any baseline result
 would bias the comparison toward one baseline family, so it is not allowed.
@@ -197,6 +202,30 @@ deployment.
   **tile** is one cell `(k, j)`. False-alarm rates are per tile.
 - All baselines, scores, injections and metrics operate on this tile grid.
   The skeleton's `(t, f)` is `(k, j)` here (Section 11.1 I1).
+
+### 4.1 Channelized data (separate channels, swept receiver)
+
+Applies when the stored frequencies are separate channels instead of contiguous
+bins. It replaces the frequency and time grouping above and the cell-share rule
+of Section 2.4.
+
+- Each channel of the selected band is one frequency tile; `J` is the number of
+  channels. The power of one visit (dwell) is the mean of its linear samples.
+- Visits are irregular in time, so tile-frames are fixed UTC-aligned windows of
+  length `Δt_tile`: the smallest multiple of 10 s that is at least the 99th
+  percentile of the interval between consecutive visits to a channel, ignoring
+  intervals above 5 minutes. It is computed from timestamps only.
+- `y[k, j]` = mean of the visit powers of channel `j` in window `k`. A tile is
+  valid if it has at least one visit.
+- Injection (Sections 6.1 and 6.2): an event occupies one channel, drawn
+  uniformly. Its power is added to each visit of that channel that starts inside
+  `[t0_e, t0_e + D_e)`, with `N_ref,e = N_ref(j)`. There is no bandwidth draw
+  and no guard band; the no-overlap rule applies within a channel, enlarged by
+  one tile-frame in time.
+- B0-clutter (Section 5.2): the channels are not adjacent in frequency, so
+  `N(j) = {j}`.
+- Limitations: with `J = 3` the comparison rests on three channels, and events
+  are channel-wide, constant-envelope additions.
 
 ## 5. Baselines
 
@@ -927,3 +956,4 @@ no code copied.
 | 2026-12-05 | 0.1-draft | Initial draft | — | No (no dataset selected) | Agent (Claude Code), delegated task; not approved |
 | 2026-12-05 | 0.2-draft | Static comparator `S*` selected on training data like `T*` (evaluation maximum moved to S9); rolling inner folds; training minimum 35 days and explicit length allocation; single `α`; SNR grid only shifted, before tuning; replication rules and multiplicity; lower-median, tie, schedule and T2 timing rules; Section 9.2 and 9.3 limitations stated; P7, P8 added | Independent review of 0.1-draft by a separate agent | No (no dataset selected) | Agent (Claude Code); not approved |
 | 2026-12-09 | 0.3-draft | Scale estimator becomes a tuned choice (`mad`, `q90`, `q95`; `floor` for time-local baselines), B0-static included so both sides are tuned alike; T3-hybrid added (P2); SNR-grid check uses the `mad` forms; S5 extended | Synthetic harness results (`docs/v0.3/harness.md` Section 5.3): an hour-local MAD loses to B0 under bursty occupancy, with and without a daily cycle. No training-window or evaluation data involved | No (no dataset selected) | Agent (Claude Code, coordinating session); not approved |
+| 2026-12-09 | 0.4-draft | Rules for channelized data (Section 4.1); "valid span" defined (Section 2.3); DATA-FILL filled for `mds2-2553` site 00 where known | Dataset chosen by the project owner. Based on the dataset README and histogram timestamps; no power values read | No | Agent (Claude Code, coordinating session); rules not approved |
