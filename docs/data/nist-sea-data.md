@@ -129,6 +129,13 @@ These are proposals. The experiment owner decides them in the pre-registration.
 
 ## 3. Proposed minimum subset for the first experiment
 
+> **Superseded (2026-12-09): do not download this subset as written.** It was
+> drafted in parallel with `docs/v0.3/preregistration.md` and does not fit it:
+> the protocol needs at least 50 contiguous days (this window has 42), and when
+> bands tie its Section 2.3 picks the longest valid span (`CBBT-Directional`,
+> 274 days of daily files), not `Midway`. A 2.4 GHz candidate that qualifies
+> would also rank ahead of this 3.5 GHz dataset.
+
 Window: **2025-03-01 to 2025-04-11** (42 UTC days, Saturday to Friday, 6 full weeks).
 
 | Part | Sensor | Files | Size |
