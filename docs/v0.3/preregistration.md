@@ -48,15 +48,20 @@
    - The data converter takes a mandatory value cutoff date and does not parse
      power values on or after it. Before the freeze the cutoff is the first
      day of the evaluation window.
-   - A **tuning stage** reads the training and gap windows only. It writes a
-     tuning record: window dates, `N_ref`, all schedules, the SNR-grid check,
-     every inner-fold score, the selected configurations, `T*`, `S*`, and the
-     sha256 of this file, of the input series and of the schedule files.
+   - A **tuning stage** reads the training and gap windows only. It writes
+     the schedule files and a tuning record: window dates, `N_ref`, the
+     SNR-grid check, every inner-fold score, the selected configurations,
+     `T*`, `S*`, the sha256 of this file as it was at tuning time and of the
+     input series, and an **input fingerprint** (sha256 over the timestamps
+     and values of all rows before the evaluation window, and sha256 over all
+     row timestamps).
    - The freeze record (step 2.5) lists the sha256 of this file, of the tuning
      record and of the schedule files, and the commit hash.
    - An **evaluation stage** refuses to run without a freeze record whose
-     hashes match the files it is given. It takes the selections from the
-     tuning record and does not tune.
+     hashes match the files it is given, or when the input fingerprint
+     recomputed from its own input differs from the tuning record. The series
+     with evaluation values is therefore never hashed, or made, before the
+     freeze. It takes the selections from the tuning record and does not tune.
 
 ## 1. Question and outcomes
 
@@ -980,6 +985,7 @@ no code copied.
 | 2026-12-09 | 0.4-draft | Inner folds without a defined metric give NOT EVALUABLE (Section 3) | Independent code review: the harness selected the first grid entry when every inner score was undefined | No | Agent (Claude Code, coordinating session); not approved |
 | 2026-12-09 | 0.4-draft | Channelized injection is defined on tile powers, not on single visits (Section 4.1) | The series format stores tile powers. Not motivated by any result; made after the discarded run below was known | No | Agent (Claude Code, coordinating session); not approved |
 | 2026-12-09 | 0.4-draft | Harness-enforced order with tuning record and freeze record (Section 0, item 7; P5 applied) | An unplanned gate run happened without it (inspection log below) | No | Agent (Claude Code, coordinating session); not approved |
+| 2026-12-09 | 0.4-draft | Section 0, item 7: the evaluation input is tied to the tuning input by an input fingerprint; schedules are separate files hashed in the freeze record | A hash of the whole input cannot be recorded at the freeze, because the file with evaluation values must not exist yet. Found while checking the stage split; no result motivated it | No | Agent (Claude Code, coordinating session); not approved |
 
 ## Pre-freeze inspection log
 
