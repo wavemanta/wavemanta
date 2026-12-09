@@ -523,9 +523,9 @@ Rerun after the review fixes (contribution denominator, inner-fold NOT EVALUABLE
 | C | KILL ×5 | 0.324 (0.281–0.345) | 0.288 (0.243–0.317) | 0.165 (0.135–0.204) | 0.282 (0.235–0.307) | 0.172 (0.131–0.226) | −0.010 [−0.025, +0.004]; −0.023 [−0.048, −0.005]; −0.044 [−0.076, −0.022]; −0.013 [−0.051, +0.014]; −0.091 [−0.107, −0.080] |
 | D | KILL ×5 | 0.453 (0.422–0.489) | 0.298 (0.248–0.331) | 0.215 (0.195–0.232) | 0.292 (0.243–0.321) | 0.188 (0.169–0.213) | −0.156 [−0.167, −0.142]; −0.165 [−0.206, −0.135]; −0.144 [−0.177, −0.121]; −0.134 [−0.169, −0.108]; −0.175 [−0.186, −0.158] |
 
-T* is T1-diurnal in 19 of 20 runs (T3-hybrid once, A seed 7), and S* is B0-static in all 20. Pairwise T* − B0-clutter (§8.1) is positive in A seeds 7, 9 (+0.027, +0.060), mixed in B and C, and positive in D in all five seeds (+0.035 to +0.145). The T* − B0-static difference is the Δ̂ shown above. No run reaches PASS.
+T* is T1-diurnal in 19 of 20 runs (T3-hybrid once, A seed 7), and S* is B0-static in all 20. Pairwise T* − B0-clutter (§8.1): positive in A seeds 7 and 9 (+0.027, +0.060) and negative in the other three; mixed in B (+0.083 to −0.022); positive in all five C seeds (+0.017 to +0.170) and all five D seeds (+0.035 to +0.145). The T* − B0-static difference is the Δ̂ shown above. No run reaches PASS.
 
-Changes from the earlier table (§9.4a): the injection fix lowers the B0 advantage, which moved Δ̂ in D (about −0.15 now against −0.149 before for seed 7 alone) and changed which temporal baseline is T*. Compare runs only with this table.
+Changes from the earlier table (§9.4a): D seed 7 gives Δ̂ = −0.156 now against −0.149 before, and the B0-static M values moved as well. The fixed code is the reference; do not compare against §9.4a.
 
 ### 9.4a Superseded values (defective code, before the review fixes)
 
