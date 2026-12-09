@@ -284,8 +284,7 @@ impl Grid {
 /// `source.tz` 가 있으면 그 시간대(`"America/Denver"`), 없으면 `tz_offset_minutes` 고정 오프셋.
 fn tz_of(s: &PsdSeries) -> Result<Tz, String> {
     match s.source.get("tz").and_then(|v| v.as_str()) {
-        Some("America/Denver") => Ok(Tz::AmericaDenver),
-        Some(other) => Err(format!("unsupported time zone in source: {other}")),
+        Some(name) => Tz::parse(name).map_err(|e| format!("{e} (in source)")),
         None => Ok(Tz::Fixed(s.tz_offset_minutes)),
     }
 }
@@ -473,5 +472,15 @@ mod tests {
             Grid::build_with(&s, &[start + 2, start]).is_err(),
             "unsorted list rejected"
         );
+    }
+
+    #[test]
+    fn fixed_offset_source_names_round_trip() {
+        // 어댑터가 쓰는 표기(`Tz::name`)를 그대로 되읽어야 한다. `--tz UTC` 로 만든 파일이 여기서 거부되면 안 된다.
+        for tz in [Tz::Fixed(0), Tz::Fixed(-360), Tz::AmericaDenver] {
+            assert_eq!(Tz::parse(&tz.name()).unwrap(), tz);
+        }
+        assert!(Tz::parse("fixed:xmin").is_err());
+        assert!(Tz::parse("Europe/Paris").is_err());
     }
 }

@@ -38,6 +38,21 @@ impl Tz {
         }
     }
 
+    /// `name()` 이 쓰는 표기를 되읽는다: `"America/Denver"`, `"fixed:<분>min"`(예: `fixed:0min`).
+    pub fn parse(name: &str) -> Result<Tz, String> {
+        if name == "America/Denver" {
+            return Ok(Tz::AmericaDenver);
+        }
+        if let Some(m) = name
+            .strip_prefix("fixed:")
+            .and_then(|r| r.strip_suffix("min"))
+            .and_then(|n| n.parse::<i32>().ok())
+        {
+            return Ok(Tz::Fixed(m));
+        }
+        Err(format!("unsupported time zone name: {name:?}"))
+    }
+
     /// 시각 `t_ms`(UTC)에서의 UTC 오프셋(분).
     pub fn offset_at(&self, t_ms: i64) -> i32 {
         match *self {
