@@ -173,6 +173,29 @@ fn two_stage_run_reproduces_the_one_shot_evaluation() {
     let sch: serde_json::Value = serde_json::from_slice(&sch_bytes).unwrap();
     let two = protocol::evaluate(&s, &opts, &rec, &sch).unwrap();
     assert_eq!(two.outcome, one.outcome);
+    // 평가 단계 보고서에는 "동결 안 됨" 문구와 0절 미구현 항목이 없어야 한다(한 번 실행에는 있다)
+    let texts = |v: &serde_json::Value| -> Vec<String> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_str().unwrap().to_string())
+            .collect()
+    };
+    assert!(
+        texts(&one.json["scope"])
+            .iter()
+            .any(|s| s.starts_with("not frozen"))
+    );
+    assert!(
+        texts(&two.json["scope"])
+            .iter()
+            .all(|s| !s.starts_with("not frozen"))
+    );
+    assert!(
+        texts(&two.json["not_implemented"])
+            .iter()
+            .all(|s| !s.starts_with("Section 0"))
+    );
     assert_eq!(
         two.json["evaluation"], one.json["evaluation"],
         "evaluation blocks must match"

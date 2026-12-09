@@ -928,6 +928,14 @@ fn delta_evaluate(a: DeltaEvaluateArgs) -> Res<()> {
     require_holidays_for_real_input(&s, c)?;
     let report = protocol::evaluate(&s, &opts, &record, &schedules)?;
     let mut v = report.json;
+    if let Some(a) = v.get_mut("scope").and_then(|s| s.as_array_mut()) {
+        a.insert(
+            0,
+            serde_json::json!(
+                "freeze record verified: sha256 of the prereg, tuning record, schedules and holiday list match"
+            ),
+        );
+    }
     v["input"] = serde_json::json!(c.input.display().to_string());
     v["input_sha256"] = serde_json::json!(wavemanta_core::delta::sha256::sha256_hex(
         &std::fs::read(&c.input)?

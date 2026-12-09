@@ -43,7 +43,7 @@ pub const SNR_BASE_DB: [f64; 7] = [-10.0, -5.0, 0.0, 5.0, 10.0, 15.0, 20.0];
 pub const SNR_SHIFT_DB: f64 = 5.0;
 pub const SNR_MAX_SHIFTS: u32 = 3;
 
-pub const NOT_IMPLEMENTED: [&str; 12] = [
+pub const NOT_IMPLEMENTED: [&str; 11] = [
     "S4 M at alpha 1e-4 and 1e-2",
     "S6 exploratory breakdowns of R(s)",
     "S8 B0-clutter with VectorWarp literal constants",
@@ -53,7 +53,6 @@ pub const NOT_IMPLEMENTED: [&str; 12] = [
     "Section 4 time groups with n_t > 1 (frame period below 1 s)",
     "Section 2.1 real dataset eligibility checks (metadata, receiver configuration changes)",
     "Section 2.3 band and site selection (single synthetic site)",
-    "Section 4.1 visit-level injection: channelized events add ovt·(valid-bin share) per tile, an approximation of per-visit inclusion",
     "Time zones other than America/Denver and fixed offsets; US daylight-saving rules are used for 2007 onwards only",
     "Section 0.2 freeze step inside the gate: evaluation values are not withheld by the gate; only the adapter's value cutoff applies",
 ];
@@ -1363,13 +1362,23 @@ pub fn evaluate(
     }
     let tuned = tuned_from_record(&p, record)?;
     let mut rep = eval_core(&p, opts, &tuned)?;
+    // 단계 분리 실행에는 "동결 안 됨" 문구와 0절 미구현 항목이 맞지 않는다. 동결 기록 대조는 호출자가 한다.
+    let starts = |v: &Value, prefix: &str| v.as_str().is_some_and(|s| s.starts_with(prefix));
     if let Some(a) = rep.json.get_mut("scope").and_then(|v| v.as_array_mut()) {
+        a.retain(|v| !starts(v, "not frozen"));
         a.insert(
             0,
             json!(
-                "evaluation stage: selections from the tuning record, freeze record hashes verified"
+                "evaluation stage: no tuning; selections come from the tuning record, and the input equals the tuning input outside the evaluation values"
             ),
         );
+    }
+    if let Some(a) = rep
+        .json
+        .get_mut("not_implemented")
+        .and_then(|v| v.as_array_mut())
+    {
+        a.retain(|v| !starts(v, "Section 0"));
     }
     Ok(rep)
 }
