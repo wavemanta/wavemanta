@@ -82,6 +82,17 @@ struct Visit {
     p_mw: Option<f64>,
 }
 
+/// 현지 자정(날 번호 `day`)의 프레임 번호. 자정이 Δt 격자 위에 없으면 오류다.
+fn frame_at_local_midnight(tz: &Tz, day: i64, dt: i64) -> Result<i64, String> {
+    match tz.local_to_utc(day * MS_PER_DAY) {
+        LocalTime::Unique(t) if t.rem_euclid(dt) == 0 => Ok(t.div_euclid(dt)),
+        LocalTime::Unique(t) => Err(format!(
+            "local midnight {t} ms is not on the Δt grid of {dt} ms"
+        )),
+        other => Err(format!("local midnight of day {day} is {other:?}")),
+    }
+}
+
 /// `YYYY-MM-DD[ T]HH:MM:SS[.fff…]` → (현지 기준 ms, 현지 날짜 번호).
 pub fn parse_local_time(s: &str) -> Result<(i64, i64), String> {
     let s = s.trim();
@@ -343,6 +354,27 @@ pub fn adapt<R: BufRead>(
             e.0 += p;
             e.1 += 1;
         }
+    }
+    // 창이 있으면 프레임 범위는 창의 첫 현지 자정부터 끝 다음 자정 직전까지다.
+    // 방문이 없는 가장자리 날도 결측 프레임으로 남아 A 가 창 길이와 같게 된다(명세 3절).
+    let (kmin, kmax) = match opts.window {
+        Some((lo, hi)) => {
+            let lo_k = if lo == i64::MIN {
+                kmin
+            } else {
+                frame_at_local_midnight(&opts.tz, lo, dt)?
+            };
+            let hi_k = if hi == i64::MAX {
+                kmax
+            } else {
+                frame_at_local_midnight(&opts.tz, hi + 1, dt)? - 1
+            };
+            (lo_k, hi_k)
+        }
+        None => (kmin, kmax),
+    };
+    if kmax < kmin {
+        return Err("window contains no frames".into());
     }
     let n_frames = (kmax - kmin + 1) as usize;
     let mut timestamps_ms = Vec::with_capacity(n_frames);
@@ -641,4 +673,30 @@ mod tests {
         assert_eq!(r.dt_tile_ms, 10_000);
         assert_eq!(r.intervals_used, 98);
     }
+
+    #[test]
+    fn window_frames_cover_whole_local_days_even_without_visits_at_the_edges() {
+        // 창 2020-08-24..2020-08-26 (3 일). 방문은 가운데 날 낮에만 있다. 프레임은 3 일 전체(결측 포함)여야 한다.
+        let text = format!(
+            "{HDR}\n2020-08-25 12:00:00,2462,0,1.0,1.0\n2020-08-25 12:00:06,2462,0,1.0,1.0\n2020-08-25 12:00:12,2462,0,1.0,1.0\n"
+        );
+        let day = |s: &str| parse_local_time(&format!("{s} 00:00:00")).unwrap().1;
+        let mut o = opts("2020-09-29");
+        o.window = Some((day("2020-08-24"), day("2020-08-26")));
+        let (series, _) = run(&text, &o).unwrap();
+        let dt = series.timestamps_ms[1] - series.timestamps_ms[0];
+        let per_day = MS_PER_DAY / dt;
+        assert_eq!(series.timestamps_ms.len() as i64, 3 * per_day);
+        let (first_ms, _) = parse_local_time("2020-08-24 00:00:00").unwrap();
+        // 자정은 UTC 06:00 (MDT). 첫 프레임은 창 시작 자정이다.
+        assert_eq!(series.timestamps_ms[0], first_ms + 6 * 3_600_000);
+        // 방문이 없는 첫 날의 칸은 전부 결측이다.
+        let nch = 3usize;
+        assert!(
+            series.db[..per_day as usize * nch]
+                .iter()
+                .all(|x| x.is_nan())
+        );
+    }
+
 }
