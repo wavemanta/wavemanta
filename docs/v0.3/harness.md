@@ -512,7 +512,25 @@ Unit tests (`cargo test -p wavemanta-core --lib gate::`, 37 tests) and integrati
 - Integration: 30 days gives NOT EVALUABLE; a 64-day allocation and inner-fold check; B0-static on N(0, 1) dB noise with injections gives FAR ≤ α, recall at 20 dB above 0.9, recall at −10 dB below 0.3, monotone recall (`gate_protocol`).
 - Controls (release only, `--ignored`): null and positive, described in section 9.5.
 
-### 9.4 Comparison: scenarios A–D, seeds 7–11
+### 9.4 Comparison: scenarios A–D, seeds 7–11 (current code, commit c833aac)
+
+Rerun after the review fixes (contribution denominator, inner-fold NOT EVALUABLE, hour-pool copy, σ floor, T2/T3 re-evaluation instants, pairwise output). Same flags as 9.9, `delta-gate` with α = 1e-3 and 10,000 replicates. Mean M over seeds 7–11, range in parentheses. Δ̂ is listed per seed with its 95% day-block interval.
+
+| scenario | outcome | M B0-static | M T1-diurnal | M T2-recent | M T3-hybrid | M B0-clutter | Δ̂ per seed (T* − S*) |
+|---|---|---|---|---|---|---|---|
+| A | KILL ×5 | 0.319 (0.282–0.349) | 0.180 (0.142–0.197) | 0.165 (0.145–0.188) | 0.177 (0.141–0.193) | 0.170 (0.132–0.217) | −0.109 [−0.122, −0.094]; −0.182 [−0.192, −0.165]; −0.158 [−0.174, −0.138]; −0.122 [−0.137, −0.104]; −0.128 [−0.137, −0.117] |
+| B | KILL ×5 | 0.337 (0.293–0.366) | 0.238 (0.213–0.262) | 0.166 (0.141–0.189) | 0.235 (0.213–0.258) | 0.183 (0.148–0.235) | −0.060 [−0.076, −0.040]; −0.075 [−0.096, −0.056]; −0.116 [−0.144, −0.098]; −0.108 [−0.134, −0.087]; −0.132 [−0.145, −0.109] |
+| C | KILL ×5 | 0.324 (0.281–0.345) | 0.288 (0.243–0.317) | 0.165 (0.135–0.204) | 0.282 (0.235–0.307) | 0.172 (0.131–0.226) | −0.010 [−0.025, +0.004]; −0.023 [−0.048, −0.005]; −0.044 [−0.076, −0.022]; −0.013 [−0.051, +0.014]; −0.091 [−0.107, −0.080] |
+| D | KILL ×5 | 0.453 (0.422–0.489) | 0.298 (0.248–0.331) | 0.215 (0.195–0.232) | 0.292 (0.243–0.321) | 0.188 (0.169–0.213) | −0.156 [−0.167, −0.142]; −0.165 [−0.206, −0.135]; −0.144 [−0.177, −0.121]; −0.134 [−0.169, −0.108]; −0.175 [−0.186, −0.158] |
+
+T* is T1-diurnal in 19 of 20 runs (T3-hybrid once, A seed 7), and S* is B0-static in all 20. Pairwise T* − B0-clutter (§8.1) is positive in A seeds 7, 9 (+0.027, +0.060), mixed in B and C, and positive in D in all five seeds (+0.035 to +0.145). The T* − B0-static difference is the Δ̂ shown above. No run reaches PASS.
+
+Changes from the earlier table (§9.4a): the injection fix lowers the B0 advantage, which moved Δ̂ in D (about −0.15 now against −0.149 before for seed 7 alone) and changed which temporal baseline is T*. Compare runs only with this table.
+
+### 9.4a Superseded values (defective code, before the review fixes)
+
+The table below was produced before commit c833aac. It is kept for the record only. Its numbers are wrong: the injection denominator bug inflated partial-tile contributions, and the other fixes change several baselines. Do not cite it.
+
 
 Settings: `delta-synth --days 64` with the seed, 256 bins, 300 s frames, 32 tiles, `delta-gate` with α = 1e-3 and 10,000 replicates, release build. Scenario flags are given in the reproduce block (9.9). Intervals are the 95% day-block percentile intervals. Mean M over the five seeds, with the range in parentheses.
 
@@ -617,7 +635,23 @@ cargo test --release -p wavemanta-core --test gate_protocol -- --ignored
 
 ## 10. Channelized data: NIST `mds2-2553` adapter (draft 0.4, Section 4.1)
 
-Status: implemented and tested on synthetic input in the README format. **No real data has been read.** The raw archive `datasets/raw/nist-mds2-2553/time-series/00.tar.gz` was not opened, because the sha256 check the project owner asked for has not been confirmed. The first real run is pending that confirmation.
+Status: the adapter has run on the real archive `datasets/raw/nist-mds2-2553/time-series/00.tar.gz` (sha256 confirmed by the peer session). Only time and frequency were read for values after the cutoff; power was read only before 2020-09-29 (local). The gate has **not** produced a result on real data. Section 10.6 explains why.
+
+### 10.6 Real-file run (site 00), and what it showed
+
+- **Format as observed** (replaces the README assumptions of 10.2): header `Time,Frequency,Sweep,…`; frequency at 3 significant figures (2412 → "2.41e+03" = 2410, 2437 → "2.44e+03", 2462 → "2.46e+03"); time `YYYY-MM-DD HH:MM:SS.ffffff` (microseconds, truncated to ms); 119 members, all CSV, not in date order; the archive covers 2020-06-10 to 2020-10-25 (138 days), not only the 63-day window of DATA-FILL. Channel matching accepts the centre within 0.5 MHz or its 3-significant-figure form within 0.5 MHz.
+- **Full archive** (`--value-cutoff-date 2020-09-29`, no window): 20,623,932 data rows; 982,092 visits on each of the three channels (matches the peer's reference); interval median 9.653 s and p99 18.259 s (peer: 9.65 s and 18.26 s); Δt_tile = 20 s; 0 ambiguous, 0 nonexistent local times. Wall time 169 s.
+- **63-day window** (`--start-date 2020-08-24 --end-date 2020-10-25`, cutoff 2020-09-29): 1,282,930 rows outside the window dropped without reading power; 554,449 / 554,449 / 554,448 visits per channel; interval median 9.800 s, p99 18.289 s; Δt_tile = 20 s; 272,160 frames.
+- **Gate on the 63-day file**: `NOT EVALUABLE`, reason "evaluation window has 0 valid days". The evaluation window 2020-09-29..10-25 is after the cutoff, so its tiles are empty. The gate therefore stops before tuning. Tuning on the training window alone is the step the freeze needs, and the gate has no mode for it. This is a proposal for the project owner (section 10.7).
+- **Discarded run (not reported as a result).** Before the window option existed, the gate was run on the full 138-day file with the default allocation. Its automatic windows put the evaluation on 2020-08-06..09-03, which the DATA-FILL does not designate, so the gate read power values there. It returned PASS. That output is kept under `scratchpad/nist/discarded/` and is not a result. The cause was a missing window in the adapter, now fixed.
+
+### 10.7 Open items
+
+- Tuning-only mode for the gate (train + gap only, no evaluation values), so that the freeze can record T* and S* before evaluation is read. Proposed, not implemented.
+- Freeze procedure, Section 0.2 (schedule sha256, tuning record, freeze entry): not implemented.
+- Deviation in 10.3 (tile-level injection) still needs a decision.
+- Holiday list: `docs/v0.3/calendar/us-federal-holidays-2020.txt` (two dates).
+
 
 ### 10.1 What is implemented
 
