@@ -7,7 +7,7 @@
 
 | Field | Value |
 |---|---|
-| Protocol version | 0.2-draft, 2026-12-05 |
+| Protocol version | 0.3-draft, 2026-12-09 |
 | Hypothesis | `ASSUMPTIONS.md` H1 |
 | Decision record | `docs/adr/0006-rf-delta-gate-protocol.md` (Status: Proposed) |
 | Frozen | No. Freeze record: none |
@@ -177,8 +177,8 @@ fit:        days [0, L_tr − 7m − 1)              (at least 27 days)
 ```
 
 Use of the gaps: never scored. Static fits (B0-static, the static part of
-B0-clutter, T1, `N_ref`) use only the training window (the fold's fit days
-for inner validation). Online baselines (T2-recent and the B0-clutter map)
+B0-clutter, T1 and the T3 profile, `N_ref`) use only the training window (the fold's fit days
+for inner validation). Online baselines (T2-recent, T3-hybrid and the B0-clutter map)
 start empty at training day 0 and run causally through the fit days, gap and
 scored window, so their state carries into the scored window as it would in
 deployment.
@@ -207,7 +207,7 @@ For baseline `b` with location `μ_b[k, j]` and scale `σ_b[k, j]` in dB:
 ```text
 z_b[k, j] = (x[k, j] − μ_b[k, j]) / max(σ_b[k, j], σ_min)
 σ_min     = max(q, 0.1 dB)          # same floor for every baseline
-robust scale: σ = 1.4826 · MAD
+σ_b:        scale estimator chosen per baseline (below)
 ```
 
 - One-sided: an alarm is `z_b ≥ τ_b`. Injections only add power; power drops
@@ -218,15 +218,33 @@ robust scale: σ = 1.4826 · MAD
   the smallest sample value `v` whose cumulative (weight) share of samples
   `≤ v` is at least 0.5. MAD is the lower median of absolute deviations from
   that median.
+- The scale estimator is a tuned choice per baseline (Section 5.5). With `μ`
+  the lower median and `Q(p)` the lower `p`-quantile (same cumulative-share
+  rule) of the samples that define the scale:
+
+```text
+mad   : σ = 1.4826 · lower median of |x − μ|
+q90   : σ = (Q(0.90) − μ) / 1.2816
+q95   : σ = (Q(0.95) − μ) / 1.6449
+floor : σ = max(σ_mad of the baseline, σ_mad of B0-static for tile j)
+        # time-local baselines only (T1, T2, T3)
+```
+
+  The constants make `mad`, `q90` and `q95` equal to the standard deviation for
+  Gaussian data. Reason for not fixing `mad`: in synthetic data with bursty
+  occupancy, an hour-local or short-window MAD describes only the idle state,
+  and the resulting false alarms raise the threshold for all tiles
+  (`docs/v0.3/harness.md`, Section 5.3). Whether real data behaves this way is
+  unverified, so the estimator is selected on training data.
 
 ### 5.1 B0-static
 
 ```text
 μ_j = median{ x[k, j] : k in train, valid }
-σ_j = 1.4826 · median{ |x[k, j] − μ_j| : k in train, valid }
+σ_j = scale estimator (Section 5.0: mad, q90 or q95) over the same samples
 ```
 
-Constant over time. No parameters.
+Constant over time. One tuned choice: the scale estimator.
 
 ### 5.2 B0-clutter (VectorWarp-style persistence map)
 
@@ -272,7 +290,8 @@ VectorWarp (`mickeyslaven/blah2-VectorWarp`, MIT, read at commit
 
 B0-clutter is the B0-static score plus a learned persistence mask that
 suppresses alarms in frequency tiles that are detected persistently. Nothing
-is subtracted.
+is subtracted. The base score uses the scale estimator selected for
+B0-static.
 
 State per frequency tile `j`: integer streak `s_j` (initially 0) and last
 update index `ℓ_j`.
@@ -355,24 +374,26 @@ Cells `c = (h, d)`: `h` is the local civil hour 0–23 of the tile-frame's start
 
 ```text
 μ_{j,c} = median{ x[k, j] : k in train, valid, cell(k) = c }
-σ_{j,c} = 1.4826 · median{ |x[k, j] − μ_{j,c}| : same samples }
+σ_{j,c} = scale estimator (Section 5.0) over the same samples
 ```
 
 Fallback: if a cell has fewer than 4 distinct local days with at least 50 %
 valid tiles in that hour, use the pooled-hour cell `(h, both d)`; if
 that still has fewer than 4 days, use B0-static. Fallback counts are reported.
-No parameters.
+One tuned choice: the scale estimator. A B0-static fallback uses the same
+estimator (`floor` falls back to `mad`).
 
 ### 5.4 T2-recent
 
-Exponentially weighted moving median and MAD per frequency tile, causal, with
-optional exclusion of detected samples.
+Exponentially weighted moving median and scale per frequency tile, causal,
+with optional exclusion of detected samples.
 
 ```text
 at re-evaluation instant t_r (below), over admitted samples k' with t_k' < t_r:
 w(k')   = 2^(−(t_r − t_k') / H)
 μ_T2(r) = weighted lower median of { x[k', j] }                     with weights w
-σ_T2(r) = 1.4826 · weighted lower median of { |x[k', j] − μ_T2(r)| } with weights w
+σ_T2(r) = scale estimator of Section 5.0 over { x[k', j] } with weights w
+          (weighted lower median or quantile)
 μ_T2[k, j], σ_T2[k, j] = values from the latest instant t_r ≤ t_k
 ```
 
@@ -389,18 +410,37 @@ w(k')   = 2^(−(t_r − t_k') / H)
 - Warm-up: until a tile has 30 admitted samples, B0-static values are used.
   Counts are reported.
 
+### 5.4a T3-hybrid (time-of-day profile plus recent offset)
+
+```text
+μ_T1[k, j], σ_T1[k, j]: as in Section 5.3 (training fit, same fallback)
+res[k, j] = x[k, j] − μ_T1[k, j]
+at re-evaluation instant t_r, over admitted samples k' with t_k' < t_r:
+δ_j(r)     = weighted lower median of { res[k', j] } with the weights of Section 5.4
+μ_T3[k, j] = μ_T1[k, j] + δ_j(latest instant t_r ≤ t_k)
+σ_T3[k, j] = σ_T1[k, j]
+```
+
+Admission, resolution and re-evaluation instants are as in Section 5.4, with
+`z_T3` in place of `z_T2`. Warm-up: `δ_j = 0` until the tile has 30 admitted
+samples.
+
 ### 5.5 Tuning and selection (training window only)
 
 Pre-registered grids:
 
 | Baseline | Parameter | Grid (in this order) |
 |---|---|---|
+| B0-static | scale estimator | mad, q90, q95 |
+| T1-diurnal | scale estimator | mad, q90, q95, floor |
 | T2-recent | `H` | 15 min, 1 h, 4 h, 12 h, 48 h |
 | T2-recent | `τ_excl` | 3, 5, ∞ |
+| T2-recent | scale estimator | mad, q90, q95, floor |
+| T3-hybrid | `H`, `τ_excl`, scale estimator | as T2-recent |
 | B0-clutter | `P_time` | 30 s, 5 min, 30 min, 2 h, 12 h |
 | B0-clutter | `τ_learn` | 3, 4.5, 6 |
 | B0-clutter | `L` | 4 (VectorWarp), 16, 64 |
-| B0-static, T1-diurnal | none | — |
+| B0-clutter | scale estimator | the one selected for B0-static (not tuned again) |
 
 `P_time = 30 s` corresponds to VectorWarp's documented default (60 CPIs at
 500 ms).
@@ -415,9 +455,10 @@ Procedure (after the SNR-grid check of Section 6.3):
    every configuration. `M̄` = mean of `M` over the `K` folds.
 3. Per baseline, select the configuration with the highest `M̄`; ties go to
    the first configuration in grid order (lexicographic: the parameter listed
-   first varies slowest, values in the listed order).
-4. Temporal candidate `T*` = whichever of T1-diurnal and the selected
-   T2-recent has the higher `M̄`; ties go to T1-diurnal.
+   first varies slowest, values in the listed order). B0-static is selected
+   before B0-clutter, which uses its scale estimator.
+4. Temporal candidate `T*` = the one of the selected T1-diurnal, T2-recent
+   and T3-hybrid with the highest `M̄`; ties go in that order.
 5. Static comparator `S*` = whichever of B0-static and the selected
    B0-clutter has the higher `M̄`; ties go to B0-clutter (the comparator H1
    names explicitly).
@@ -498,8 +539,8 @@ hopping, bursts or fading (limitation, Section 11.2 P4).
 background equals its typical power, these raise the tile power by about
 0.4, 1.2, 3.0, 6.2, 10.4, 15.1 and 20.0 dB.
 
-SNR-grid check, run once before tuning, with the two parameter-free
-baselines only (B0-static and T1-diurnal) on the inner folds: if both have
+SNR-grid check, run once before tuning, with B0-static and T1-diurnal in
+their `mad` form only, on the inner folds: if both have
 `M̄ > 0.9`, the whole grid is shifted down by 5 dB; if both have
 `M̄ < 0.1`, it is shifted up by 5 dB; the check is repeated, at most three
 shifts in one direction. Only shifts are allowed: the grid keeps 7 levels
@@ -575,7 +616,7 @@ Drawback: a single `α`. Secondary S4 reports other values.
 | S2 | Hourly false-alarm dispersion: `FAR_b(h)` at `τ_b(α)` per local hour `h` of the clean run; `V_b = mean_h (FAR_b(h) − FAR̄_b)² / FAR̄_b²`; per baseline and the ratio `V_T* / V_S*` with CI. If `FAR̄_b = 0`, `V_b` is reported as undefined with the number of hours that had alarms |
 | S3 | Deployable calibration, **required in every report**: selected hyperparameters, static parts fitted on inner fold 1's fit days (no refit), online baselines from training day 0, threshold `τ_b` from the clean run on fold 1's validation days at `α`, all applied unchanged to the evaluation window; realised false-alarm rate and `M` there. Shows whether a training-time threshold survives drift (Section 9.3) |
 | S4 | `M_b` at `α` = 1e-4 and 1e-2 |
-| S5 | `M_T1 − M_S*` and `M_T2 − M_S*`, separating time-of-day structure from recency (Section 11.2 P1) |
+| S5 | `M_T1 − M_S*`, `M_T2 − M_S*` and `M_T3 − M_S*`, separating time-of-day structure from recency (Section 11.2 P1) |
 | S6 | Exploratory breakdowns of `R_b(s)`: by training-period tile class (tertiles of `N_ref(j)` and of B0-static `σ_j`), by local hour of the event, and by the ratio of the pre-injection tile power to `N_ref(j)` (Section 9.2) |
 | S7 | Diagnostics: T1 fallbacks, T2 warm-up and excluded share, B0-clutter masked share, dropped events, missing-data share, realised false-alarm rate per baseline |
 | S8 | B0-clutter with VectorWarp's literal constants (`P = 60` tile-frames, `L = 4`) |
@@ -730,7 +771,7 @@ not an independent check. Here:
 - Band and site are chosen by an external rule (Section 2.3), not by data
   properties.
 - What does touch evaluation data, and why it is allowed:
-  1. T2-recent and the B0-clutter map update online on evaluation data, each
+  1. T2-recent, T3-hybrid and the B0-clutter map update online on evaluation data, each
      step using only earlier samples. This is the method as it would run in
      deployment, not fitting to the future.
   2. The fixed false-alarm threshold `τ_b(α)` is fitted per baseline on
@@ -777,7 +818,7 @@ cycle report. It records:
 | I4 | B0-clutter "corresponding to VectorWarp's map" | Base score = B0-static; the map masks alarms (Section 5.2) |
 | I5 | `z = (S − location) / scale` | One-sided (alarms on increases only) |
 | I6 | Pass and kill numbers | A third outcome, INCONCLUSIVE, with one replication (Section 8.3) |
-| I7 | T2 "exponentially weighted moving median/quantile; detected points may be excluded" | Weighted median and MAD with exclusion as a tuned option and an anti-lock rule |
+| I7 | T2 "exponentially weighted moving median/quantile; detected points may be excluded" | Weighted median and a tuned scale estimator, with exclusion as a tuned option and an anti-lock rule |
 
 ### 11.2 Change proposals (not applied; need a project-owner decision)
 
@@ -789,10 +830,10 @@ cycle report. It records:
   comparator group "baselines without time-of-day structure" in H1 and in the
   report, and word any time-of-day claim only from S5 (`T1` vs `S*`).
   Group membership stays as is (conservative).
-- **P2. Add a hybrid temporal baseline.** A T3 (T1 diurnal profile plus a T2
-  recent offset) is the natural strongest temporal candidate. Because `T*` is
-  selected on training data, adding it causes no evaluation-time
-  multiplicity, but it changes the baseline set the harness implements.
+- **P2. Add a hybrid temporal baseline.** Applied in draft 0.3 as T3-hybrid
+  (Section 5.4a) by the coordinating agent: a method choice that adds no pass
+  condition and no evaluation-time selection. The project owner can revert it
+  when reviewing ADR-0006.
 - **P3. Real events counted as false alarms.** If the dataset or an external
   source (for example a licence database) provides independent annotations of
   real transient emitters, add a sensitivity analysis that excludes them.
@@ -846,8 +887,8 @@ cycle report. It records:
   a fixed-power emitter in quiet hours, affect the outcome (Section 9.2).
 - How often the T1 fallback triggers in the inner folds (at least 27 fit
   days) compared with the final fit; reported, not bounded.
-- Compute cost of T2-recent and of 36 runs per baseline and configuration;
-  unmeasured.
+- Compute cost: 36 runs per baseline and configuration, with 3 (B0-static),
+  4 (T1), 60 (T2), 60 (T3) and 45 (B0-clutter) configurations; unmeasured.
 
 ## Appendix A. VectorWarp source evidence
 
@@ -885,3 +926,4 @@ no code copied.
 |---|---|---|---|---|---|
 | 2026-12-05 | 0.1-draft | Initial draft | — | No (no dataset selected) | Agent (Claude Code), delegated task; not approved |
 | 2026-12-05 | 0.2-draft | Static comparator `S*` selected on training data like `T*` (evaluation maximum moved to S9); rolling inner folds; training minimum 35 days and explicit length allocation; single `α`; SNR grid only shifted, before tuning; replication rules and multiplicity; lower-median, tie, schedule and T2 timing rules; Section 9.2 and 9.3 limitations stated; P7, P8 added | Independent review of 0.1-draft by a separate agent | No (no dataset selected) | Agent (Claude Code); not approved |
+| 2026-12-09 | 0.3-draft | Scale estimator becomes a tuned choice (`mad`, `q90`, `q95`; `floor` for time-local baselines), B0-static included so both sides are tuned alike; T3-hybrid added (P2); SNR-grid check uses the `mad` forms; S5 extended | Synthetic harness results (`docs/v0.3/harness.md` Section 5.3): an hour-local MAD loses to B0 under bursty occupancy, with and without a daily cycle. No training-window or evaluation data involved | No (no dataset selected) | Agent (Claude Code, coordinating session); not approved |

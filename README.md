@@ -12,6 +12,9 @@ High-performance urban RF sensing research engine.
 > Same STFT workload: about 1.4× faster than an untuned GNU Radio 3.10 flowgraph
 > (1 core vs. ~7; GNU Radio uses less memory), and about 2.7× faster with about
 > 1/44 of the memory than a replica of RFUAV's STFT processing.
+> V0.3 so far: an evaluation harness (checked on synthetic data), a survey of
+> long-term datasets and a draft pre-registration; the harness does not yet
+> implement the draft, and no real long-term data has been evaluated.
 > **Drone detection accuracy, drone-vs-other discrimination and urban
 > false-positive rate are not verified**; detection results so far measure
 > energy detection and its robustness to added noise only.
@@ -35,6 +38,7 @@ uv run --with numpy --with scipy python reference/psd_reference.py \
 | [ASSUMPTIONS.md](ASSUMPTIONS.md) | Open hypotheses and kill criteria |
 | [docs/adr/](docs/adr/) | Architecture decisions |
 | [docs/benchmarks/CONTRACT.md](docs/benchmarks/CONTRACT.md) | How performance is measured |
+| [docs/v0.3/](docs/v0.3/) | RF Delta gate: pre-registration (draft) and harness |
 | [docs/responsible-use.md](docs/responsible-use.md) | Intended use and limits |
 | [docs/cycle-report-template.md](docs/cycle-report-template.md) | Weekly cycle report format |
 

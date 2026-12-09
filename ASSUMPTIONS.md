@@ -7,8 +7,8 @@ Every unverified claim lives here with how it will be checked. Status values:
 
 | ID | Hypothesis | How it is tested | Kill criterion | Status |
 |---|---|---|---|---|
-| H1 | A temporal RF baseline (time of day, persistence) separates meaningful change from routine variation better than a static baseline | V0.3 on long-term public environment data, same detector, same data | No improvement over a static baseline (including a VectorWarp-style stationary-clutter map) under a pre-registered metric | open |
-| H2 | RF Delta helps sense aircraft that do not transmit | Requires reflection-type recordings with ground truth (see H4) | No public or authorized data exists to test it within the gate → reported as "untestable", not as success | open |
+| H1 | A temporal RF baseline (time of day, persistence) separates meaningful change from routine variation better than a static baseline | V0.3 on long-term public environment data, same detector, same data | No improvement over a static baseline (including a VectorWarp-style stationary-clutter map) under a pre-registered metric | open — not yet tested on real data. Protocol: `docs/v0.3/preregistration.md` (draft, not frozen; ADR-0006 proposed). Synthetic data only checks the harness: under bursty occupancy the hour-local MAD baseline lost to the static one (`docs/v0.3/harness.md`), which led to protocol draft 0.3 |
+| H2 | RF Delta helps sense aircraft that do not transmit | Requires reflection-type recordings with ground truth (see D4) | No public or authorized data exists to test it within the gate → reported as "untestable", not as success | open |
 | H3 | A native implementation gives a measurable advantage over existing native engines on the chosen workload | Benchmark contract vs. GNU Radio / VectorWarp on identical workloads | No advantage on throughput, latency, resource use or correctness → re-examine the reason to build a new engine | open — first evidence 2026-12-05: on the V0.1 STFT/PSD workload WaveManta (1 core) is ~1.4× faster than an untuned GNU Radio 3.10 flowgraph using ~7 cores, same correctness (`docs/benchmarks/results/2026-12-05-v0.2-gnuradio-stft.md`). Not yet vs. a tuned flowgraph or VectorWarp |
 
 ## Data and environment assumptions
@@ -19,14 +19,14 @@ Every unverified claim lives here with how it will be checked. Status values:
 | D2 | RFUAV results do not generalize to dense urban conditions | Stated in every report (high SNR, single emitter, mostly controllers, no background recordings) | verified (by dataset description) |
 | D3 | Python reference code may already run in native/GPU libraries | Profile RFUAV's pipeline before claiming porting gains | verified 2026-12-05: RFUAV's STFT step already runs in SciPy's native FFT, single core, 0.60× real time at 100 MS/s with ~3 GB RSS; WaveManta is ~2.7× faster with 70 MB on a comparable (not identical) workload. Porting gain is real but moderate, not orders of magnitude |
 | D4 | Ground-truth sources for position/velocity/heading exist | Candidates: ADS-B/MLAT logs bundled with passive-radar recordings (aircraft as proxy targets), Remote ID broadcasts from authorized flights | open |
-| D5 | NIST SEA-DATA covers long-term urban-relevant bands | Confirm bands, duration, sites, terms | open |
+| D5 | NIST SEA-DATA covers long-term urban-relevant bands | Confirm bands, duration, sites, terms | open — partly checked 2026-12-05 (`docs/data/nist-sea-data.md`): long-term fixed-site power statistics yes; 3.5 GHz CBRS only, no drone bands, no raw IQ, no event labels. Other candidates: `docs/data/long-term-rf-candidates.md`. No dataset selected or downloaded |
 | D6 | Disk budget allows the working set | 172 GB free; RFUAV is 70.3 GB compressed, larger extracted. Download per clip only | verified (2026-12-04) |
 
 ## Competitive position
 
 | ID | Claim | Status |
 |---|---|---|
-| H5 | VectorWarp already provides native GPU passive radar on macOS/Linux, 2–8 channels, hardware-independent replay, tracking, a 3D airspace map, ADS-B/MLAT fusion, Remote ID integration, and a learned stationary-clutter map. Development build, single maintainer | verified from README 2026-12-04; code not built or measured |
+| H5 | VectorWarp already provides native GPU passive radar on macOS/Linux, 2–8 channels, hardware-independent replay, tracking, a 3D airspace map, ADS-B/MLAT fusion, Remote ID integration, and a learned stationary-clutter map. Development build, single maintainer | verified from README 2026-12-04; code not built or measured. Source read 2026-12-05: the stationary-clutter map is a leaky detection-persistence counter without time-of-day structure (`docs/v0.3/preregistration.md`, Appendix A) |
 
 ## Closed
 

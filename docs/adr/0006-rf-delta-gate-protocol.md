@@ -1,7 +1,7 @@
 # ADR-0006: Pre-registered protocol for the RF Delta gate (V0.3, H1)
 
 - Status: Proposed
-- Date: 2026-12-05
+- Date: 2026-12-05 (updated 2026-12-09 for protocol draft 0.3)
 - Decided by: **not decided.** Awaiting the project owner's approval.
 - Drafted by: an agent (Claude Code session on branch
   `claude/v03-preregistration-8459ac`), on a task delegated by the
@@ -37,7 +37,7 @@
 
 ## Decision (proposed)
 
-Adopt `docs/v0.3/preregistration.md` (draft 0.2) as the protocol for H1,
+Adopt `docs/v0.3/preregistration.md` (draft 0.3) as the protocol for H1,
 frozen before any evaluation-window value is loaded. If this ADR and the
 protocol differ, the protocol text applies. Main elements:
 
@@ -47,13 +47,15 @@ protocol differ, the protocol text applies. Main elements:
    rolling inner folds inside the training window (7-day validation blocks,
    at least 27 fit days each).
 2. **Baselines** on a tile grid (16 native bins × ≥ 1 s by default), one-sided
-   robust z score shared by all:
-   B0-static (training median and MAD per tile); B0-clutter (B0-static plus a
+   robust z score shared by all, with the scale estimator (`mad`, `q90`,
+   `q95`, and a static floor for time-local baselines) selected on training
+   data: B0-static (training median per tile); B0-clutter (B0-static plus a
    VectorWarp-style persistence mask with VectorWarp's leak form, saturation,
    update rule and ordering; persistence, learning threshold and leak divisor
-   tuned on training data); T1-diurnal (median and MAD per tile, local hour and
-   weekday/weekend); T2-recent (exponentially weighted median and MAD with
-   optional exclusion of detected samples and an anti-lock rule).
+   tuned on training data); T1-diurnal (median per tile, local hour and
+   weekday/weekend); T2-recent (exponentially weighted median with optional
+   exclusion of detected samples and an anti-lock rule); T3-hybrid (T1 profile
+   plus a recent offset).
 3. **Ground truth.** Synthetic constant-envelope emitters added in linear
    power to the real evaluation data: one per local hour per day, 5 seeds,
    duration log-uniform 1–30 min (longer when frames are coarse), bandwidth
@@ -66,7 +68,7 @@ protocol differ, the protocol text applies. Main elements:
    false-alarm rate `α = 1e-3` (one value throughout), with recall per event
    as the fraction of its core tiles detected.
 5. **Effect and interval.** `Δ = M_T* − M_S*`. The temporal candidate `T*`
-   (T1 or T2) and the static comparator `S*` (B0-static or B0-clutter) are
+   (T1, T2 or T3) and the static comparator `S*` (B0-static or B0-clutter) are
    both selected on the training window's inner folds by the same rule, so no
    selection happens on the evaluation window. 95 % percentile interval from
    a paired, day-type-stratified day-block bootstrap with 10,000 replicates,
@@ -105,7 +107,8 @@ helps baselines with a tight time-local scale.
 | Window lengths and allocation, inner folds | Agent | Proposal |
 | Hyperparameter grids and selection rules | Agent | Proposal |
 | Band and site selection rule | Agent | Proposal |
-| Change proposals P1–P8 (protocol Section 11.2) | Agent | Open, not applied |
+| Tuned scale estimator and T3-hybrid (draft 0.3), after synthetic harness results | Agent (coordinating session) | Proposal |
+| Change proposals (protocol Section 11.2) | Agent | P2 applied in draft 0.3; P1 and P3–P8 open, not applied |
 | Acceptance of this ADR and freeze | Project owner | Pending |
 
 ## Alternatives considered
