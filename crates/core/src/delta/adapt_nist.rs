@@ -1,0 +1,549 @@
+//! NIST `mds2-2553` 채널형 시간 열 → `.wmpsd` 어댑터(사전등록 draft 0.4 §2.2, §4.1, §0 2.2항).
+//!
+//! 입력: `time series/00.tar.gz` 안의 일별 CSV 를 이어 붙인 표준 입력 스트림(한 파일마다 머리글 한 줄).
+//! 머리글: `Local time, Frequency MHz, Sweep number, <시간 구간별 평균 전력 mW …>`(README 형식, 아래 가정 참조).
+//!
+//! 처리:
+//! - 현지 시각 → UTC(`America/Denver`). 서머타임 종료의 반복 시간과 존재하지 않는 시각은 버린다(§2.2).
+//! - 대상 채널의 방문 하나 = 한 행. 방문 전력 = 그 행의 유효한 선형 샘플(mW)의 평균.
+//! - Δt_tile: 채널별 연속 방문 간격 중 5 분 이하인 것의 99 % 분위수(최근접 순위)를 10 s 단위로 올림.
+//! - 타일 프레임 = UTC 정렬 고정 창(길이 Δt_tile). `y[k, j]` = 창 안 방문 전력의 평균, 방문이 없으면 결측.
+//! - **값 읽기 상한(`value_cutoff_day`, 필수)**: 그 현지 날짜부터의 행은 시각·주파수 열만 파싱하고
+//!   전력 열은 읽지도 파싱하지도 않는다. 그 구간의 타일은 결측이다. 사전등록 0절 freeze 전에 평가 값을 읽지 않기 위한 장치다.
+//!
+//! 출력 `.wmpsd` 의 `source.kind = "channelized"`, `source.tz = "America/Denver"`.
+
+use std::collections::HashMap;
+use std::io::BufRead;
+
+use crate::delta::series::{MS_PER_DAY, MS_PER_MINUTE, PsdSeries, days_from_civil};
+use crate::delta::tz::{LocalTime, Tz};
+
+pub const ADAPTER_NAME: &str = "wavemanta delta-adapt-nist (draft 0.4 §4.1)";
+const HEADER_PREFIX: &str = "Local time";
+const MS_PER_SECOND: i64 = 1000;
+const MS_PER_HOUR: i64 = 3_600_000;
+/// §4.1: 방문 간격 중 이 값보다 긴 것은 무시한다.
+pub const MAX_VISIT_INTERVAL_MS: i64 = 300_000;
+/// §4.1: 간격 분위수 확률.
+pub const DT_QUANTILE: f64 = 0.99;
+/// §4.1: Δt_tile 은 이 단위의 배수로 올림한다.
+pub const DT_ROUND_MS: i64 = 10_000;
+
+#[derive(Debug, Clone)]
+pub struct AdapterOptions {
+    /// 대상 채널 중심 주파수(MHz). 오름차순이고 간격이 일정해야 한다(격자 요구).
+    pub channels_mhz: Vec<f64>,
+    /// 값 읽기 상한의 현지 날짜 번호(1970-01-01 = 0). 이 날짜부터 전력을 읽지 않는다.
+    pub value_cutoff_day: i64,
+    /// 출처 기록용 날짜 문자열(`YYYY-MM-DD`).
+    pub value_cutoff_label: String,
+    pub tz: Tz,
+}
+
+/// 변환 요약. 사이드카 JSON 으로 기록한다.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+pub struct AdapterReport {
+    pub blocks: usize,
+    pub data_rows: usize,
+    pub rows_other_frequency: usize,
+    pub rows_ambiguous_local: usize,
+    pub rows_nonexistent_local: usize,
+    pub visits_before_cutoff: usize,
+    pub visits_after_cutoff: usize,
+    /// 상한 이전 행에서 파싱한 전력 필드 수.
+    pub power_fields_parsed_before_cutoff: usize,
+    /// 상한 이후 행에서 건너뛴 전력 필드 수(읽지 않음).
+    pub power_fields_skipped_after_cutoff: usize,
+    /// 상한 이전 행에서 빈 칸·0 이하·비유한 샘플 수.
+    pub samples_ignored: usize,
+    /// 유효한 샘플이 없는 방문(결측 취급).
+    pub visits_without_power: usize,
+    pub intervals_used: usize,
+    pub dt_p99_raw_ms: i64,
+    pub dt_tile_ms: i64,
+    pub frames: usize,
+    pub frames_with_value: usize,
+    pub after_cutoff_visits_per_channel: Vec<usize>,
+}
+
+#[derive(Clone, Copy)]
+struct Visit {
+    t_ms: i64,
+    j: usize,
+    /// 방문 전력(선형 mW). 상한 이후이거나 유효 샘플이 없으면 `None`.
+    p_mw: Option<f64>,
+}
+
+/// `YYYY-MM-DD[ T]HH:MM:SS[.fff…]` → (현지 기준 ms, 현지 날짜 번호).
+pub fn parse_local_time(s: &str) -> Result<(i64, i64), String> {
+    let s = s.trim();
+    let (date, time) = s
+        .split_once(' ')
+        .or_else(|| s.split_once('T'))
+        .ok_or_else(|| format!("local time without date and time: {s:?}"))?;
+    let mut dp = date.split('-');
+    let (y, m, d) = (
+        parse_num::<i64>(dp.next(), "year")?,
+        parse_num::<u32>(dp.next(), "month")?,
+        parse_num::<u32>(dp.next(), "day")?,
+    );
+    if dp.next().is_some() || !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return Err(format!("bad date {date:?}"));
+    }
+    let (hms, frac) = match time.split_once('.') {
+        Some((a, b)) => (a, Some(b)),
+        None => (time, None),
+    };
+    let mut tp = hms.split(':');
+    let h = parse_num::<i64>(tp.next(), "hour")?;
+    let mi = parse_num::<i64>(tp.next(), "minute")?;
+    let sec = parse_num::<i64>(tp.next(), "second")?;
+    if tp.next().is_some() || h > 23 || mi > 59 || sec > 59 {
+        return Err(format!("bad time {time:?}"));
+    }
+    let ms_frac = match frac {
+        None => 0,
+        Some(f) => {
+            if f.is_empty() || !f.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(format!("bad fractional seconds {f:?}"));
+            }
+            let mut v = 0i64;
+            for (i, b) in f.bytes().take(3).enumerate() {
+                v += i64::from(b - b'0') * [100, 10, 1][i];
+            }
+            v
+        }
+    };
+    let day = days_from_civil(y, m, d);
+    let local =
+        day * MS_PER_DAY + h * MS_PER_HOUR + mi * MS_PER_MINUTE + sec * MS_PER_SECOND + ms_frac;
+    Ok((local, day))
+}
+
+fn parse_num<T: std::str::FromStr>(s: Option<&str>, what: &str) -> Result<T, String> {
+    let s = s.ok_or_else(|| format!("missing {what}"))?;
+    s.trim()
+        .parse::<T>()
+        .map_err(|_| format!("bad {what} {s:?}"))
+}
+
+fn channel_index(freq_mhz: f64, channels: &[f64]) -> Option<usize> {
+    channels.iter().position(|c| (freq_mhz - c).abs() < 1e-3)
+}
+
+/// 어댑터 본체. 스트림의 모든 머리글은 같아야 한다.
+pub fn adapt<R: BufRead>(
+    reader: R,
+    opts: &AdapterOptions,
+) -> Result<(PsdSeries, AdapterReport), String> {
+    let nch = opts.channels_mhz.len();
+    if nch == 0 {
+        return Err("no channels given".into());
+    }
+    let step = if nch >= 2 {
+        opts.channels_mhz[1] - opts.channels_mhz[0]
+    } else {
+        1.0
+    };
+    if opts
+        .channels_mhz
+        .windows(2)
+        .any(|w| ((w[1] - w[0]) - step).abs() > 1e-6)
+        || step <= 0.0
+    {
+        return Err("channels must be ascending with a uniform positive spacing".into());
+    }
+    let mut report = AdapterReport {
+        after_cutoff_visits_per_channel: vec![0; nch],
+        ..Default::default()
+    };
+    let mut header_cols: Option<usize> = None;
+    let mut visits: Vec<Visit> = Vec::new();
+
+    for (i, line) in reader.lines().enumerate() {
+        let ln = i + 1;
+        let line = line.map_err(|e| format!("read error at line {ln}: {e}"))?;
+        let line = line.trim_end_matches('\r');
+        if line.trim().is_empty() {
+            continue;
+        }
+        if line.starts_with(HEADER_PREFIX) {
+            let cols: Vec<&str> = line.split(',').map(str::trim).collect();
+            if cols.len() < 4
+                || cols[0] != "Local time"
+                || cols[1] != "Frequency MHz"
+                || cols[2] != "Sweep number"
+            {
+                return Err(format!("line {ln}: unexpected header {line:?}"));
+            }
+            if let Some(prev) = header_cols
+                && prev != cols.len()
+            {
+                return Err(format!(
+                    "line {ln}: header column count changed from {prev} to {}",
+                    cols.len()
+                ));
+            }
+            header_cols = Some(cols.len());
+            report.blocks += 1;
+            continue;
+        }
+        let Some(ncols) = header_cols else {
+            return Err(format!("line {ln}: data before the first header"));
+        };
+        let fields: Vec<&str> = line.split(',').collect();
+        if fields.len() != ncols {
+            return Err(format!(
+                "line {ln}: {} fields, header has {ncols}",
+                fields.len()
+            ));
+        }
+        report.data_rows += 1;
+        let (local_ms, local_day) =
+            parse_local_time(fields[0]).map_err(|e| format!("line {ln}: {e}"))?;
+        let freq: f64 =
+            parse_num(Some(fields[1]), "frequency").map_err(|e| format!("line {ln}: {e}"))?;
+        let Some(j) = channel_index(freq, &opts.channels_mhz) else {
+            report.rows_other_frequency += 1;
+            continue;
+        };
+        let t_ms = match opts.tz.local_to_utc(local_ms) {
+            LocalTime::Unique(t) => t,
+            LocalTime::Ambiguous => {
+                report.rows_ambiguous_local += 1;
+                continue;
+            }
+            LocalTime::Nonexistent => {
+                report.rows_nonexistent_local += 1;
+                continue;
+            }
+        };
+        if local_day >= opts.value_cutoff_day {
+            // 값 읽기 상한 이후: 전력 열은 읽지도 파싱하지도 않는다.
+            report.visits_after_cutoff += 1;
+            report.after_cutoff_visits_per_channel[j] += 1;
+            report.power_fields_skipped_after_cutoff += fields.len() - 3;
+            visits.push(Visit {
+                t_ms,
+                j,
+                p_mw: None,
+            });
+            continue;
+        }
+        report.visits_before_cutoff += 1;
+        let mut sum = 0.0f64;
+        let mut n = 0usize;
+        for f in &fields[3..] {
+            let f = f.trim();
+            if f.is_empty() {
+                report.samples_ignored += 1;
+                continue;
+            }
+            let v: f64 = f
+                .parse()
+                .map_err(|_| format!("line {ln}: bad power value {f:?}"))?;
+            report.power_fields_parsed_before_cutoff += 1;
+            if v.is_finite() && v > 0.0 {
+                sum += v;
+                n += 1;
+            } else {
+                report.samples_ignored += 1;
+            }
+        }
+        if n == 0 {
+            report.visits_without_power += 1;
+            visits.push(Visit {
+                t_ms,
+                j,
+                p_mw: None,
+            });
+        } else {
+            visits.push(Visit {
+                t_ms,
+                j,
+                p_mw: Some(sum / n as f64),
+            });
+        }
+    }
+    if header_cols.is_none() {
+        return Err("no header found in the input".into());
+    }
+    if visits.is_empty() {
+        return Err("no visits on the target channels".into());
+    }
+
+    // Δt_tile (§4.1): 채널별 연속 방문 간격 중 5 분 이하의 99 % 분위수, 10 s 단위로 올림.
+    let mut per_ch: Vec<Vec<i64>> = vec![Vec::new(); nch];
+    for v in &visits {
+        per_ch[v.j].push(v.t_ms);
+    }
+    let mut intervals: Vec<i64> = Vec::new();
+    for ts in per_ch.iter_mut() {
+        ts.sort_unstable();
+        for w in ts.windows(2) {
+            let d = w[1] - w[0];
+            if d > 0 && d <= MAX_VISIT_INTERVAL_MS {
+                intervals.push(d);
+            }
+        }
+    }
+    if intervals.is_empty() {
+        return Err("no usable visit intervals (need consecutive visits on one channel)".into());
+    }
+    intervals.sort_unstable();
+    let rank = ((DT_QUANTILE * intervals.len() as f64).ceil() as usize).clamp(1, intervals.len());
+    let p99 = intervals[rank - 1];
+    let dt = (p99 + DT_ROUND_MS - 1) / DT_ROUND_MS * DT_ROUND_MS;
+    if MS_PER_DAY % dt != 0 {
+        return Err(format!("Δt_tile {dt} ms does not divide one day"));
+    }
+    report.intervals_used = intervals.len();
+    report.dt_p99_raw_ms = p99;
+    report.dt_tile_ms = dt;
+
+    // 프레임별 채널 평균(선형) → dB
+    let mut acc: HashMap<(i64, usize), (f64, u32)> = HashMap::new();
+    let mut kmin = i64::MAX;
+    let mut kmax = i64::MIN;
+    for v in &visits {
+        let k = v.t_ms.div_euclid(dt);
+        kmin = kmin.min(k);
+        kmax = kmax.max(k);
+        if let Some(p) = v.p_mw {
+            let e = acc.entry((k, v.j)).or_insert((0.0, 0));
+            e.0 += p;
+            e.1 += 1;
+        }
+    }
+    let n_frames = (kmax - kmin + 1) as usize;
+    let mut timestamps_ms = Vec::with_capacity(n_frames);
+    let mut db = Vec::with_capacity(n_frames * nch);
+    for k in kmin..=kmax {
+        timestamps_ms.push(k * dt);
+        let mut any = false;
+        for j in 0..nch {
+            match acc.get(&(k, j)) {
+                Some(&(sum, n)) if n > 0 => {
+                    any = true;
+                    let y = sum / f64::from(n);
+                    db.push((10.0 * y.log10()) as f32);
+                }
+                _ => db.push(f32::NAN),
+            }
+        }
+        if any {
+            report.frames_with_value += 1;
+        }
+    }
+    report.frames = n_frames;
+
+    let source = serde_json::json!({
+        "kind": "channelized",
+        "adapter": ADAPTER_NAME,
+        "dataset": "NIST mds2-2553 time series",
+        "site": "00",
+        "tz": opts.tz.name(),
+        "value_cutoff_local_date": opts.value_cutoff_label,
+        "dt_tile_ms": dt,
+        "channels_mhz": opts.channels_mhz,
+        "unit": "dBm (visit mean, linear mW averaged per frame, then 10*log10)",
+    });
+    let series = PsdSeries {
+        n_bins: nch,
+        freq_start_hz: opts.channels_mhz[0] * 1e6,
+        freq_step_hz: step * 1e6,
+        // 고정 오프셋 칸은 표준시 값으로 둔다. 실제 시간대는 source.tz 가 정한다.
+        tz_offset_minutes: match opts.tz {
+            Tz::Fixed(m) => m,
+            Tz::AmericaDenver => -420,
+        },
+        quantity: Some("channel visit power, dBm".into()),
+        source,
+        timestamps_ms,
+        db,
+    };
+    series.validate()?;
+    Ok((series, report))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    const CH: [f64; 3] = [2412.0, 2437.0, 2462.0];
+
+    fn opts(cutoff: &str) -> AdapterOptions {
+        let (_, day) = parse_local_time(&format!("{cutoff} 00:00:00")).unwrap();
+        AdapterOptions {
+            channels_mhz: CH.to_vec(),
+            value_cutoff_day: day,
+            value_cutoff_label: cutoff.into(),
+            tz: Tz::AmericaDenver,
+        }
+    }
+
+    fn run(text: &str, o: &AdapterOptions) -> Result<(PsdSeries, AdapterReport), String> {
+        adapt(Cursor::new(text.as_bytes().to_vec()), o)
+    }
+
+    const HDR: &str = "Local time,Frequency MHz,Sweep number,s1,s2";
+    /// Δt 를 정하려고 2462 MHz 채널에 6 s 간격 방문 3 개를 더한다(2020-08-24, 상한 이전).
+    const FILL: &str = "2020-08-24 12:00:00,2462,1,1.0,1.0\n2020-08-24 12:00:06,2462,1,1.0,1.0\n2020-08-24 12:00:12,2462,1,1.0,1.0\n";
+
+    fn fmt_hms_ms(total_ms: i64) -> String {
+        let h = total_ms / 3_600_000;
+        let m = (total_ms / 60_000) % 60;
+        let s = (total_ms / 1000) % 60;
+        let ms = total_ms % 1000;
+        format!("2020-08-24 {h:02}:{m:02}:{s:02}.{ms:03}")
+    }
+
+    #[test]
+    fn parse_local_time_known_answers() {
+        // 1970-01-01 00:00:00 = 0
+        assert_eq!(parse_local_time("1970-01-01 00:00:00").unwrap(), (0, 0));
+        // 2020-08-24 00:00:00.500
+        let (ms, day) = parse_local_time("2020-08-24 00:00:00.500").unwrap();
+        assert_eq!(day, days_from_civil(2020, 8, 24));
+        assert_eq!(ms, day * MS_PER_DAY + 500);
+        assert!(parse_local_time("2020-13-01 00:00:00").is_err());
+        assert!(parse_local_time("2020-08-24 25:00:00").is_err());
+        assert!(parse_local_time("2020-08-24").is_err());
+    }
+
+    #[test]
+    fn visit_means_and_missing_frames_known_answer() {
+        // 채널 0 의 두 방문(5 s 간격)은 같은 10 s 프레임에 있다. 평균은 (2 + 4) / 2 = 3 mW.
+        let text = format!(
+            "{HDR}\n\
+             2020-08-24 00:00:00,2412,1,1.0,3.0\n\
+             2020-08-24 00:00:05,2412,1,4.0,\n\
+             2020-08-24 00:00:30,2437,1,10.0,\n"
+        );
+        let (s, r) = run(&text, &opts("2020-10-30")).unwrap();
+        assert_eq!(r.dt_tile_ms, 10_000);
+        assert_eq!(r.blocks, 1);
+        assert_eq!(s.n_bins, 3);
+        assert!((s.freq_step_hz - 25e6).abs() < 1.0);
+        // 프레임 0: 채널 0 = 10·log10(3), 채널 1 결측, 채널 2 결측
+        let t0 = s.timestamps_ms[0];
+        assert_eq!(t0 % 10_000, 0);
+        let row0 = s.row(0);
+        assert!(
+            (f64::from(row0[0]) - 10.0 * 3f64.log10()).abs() < 1e-5,
+            "{row0:?}"
+        );
+        assert!(row0[1].is_nan() && row0[2].is_nan());
+        // 프레임 3 = 00:00:30: 채널 1 = 10 dBm
+        let row3 = s.row(3);
+        assert!((f64::from(row3[1]) - 10.0).abs() < 1e-5, "{row3:?}");
+        // 바로 앞 프레임 1, 2 는 방문이 없다
+        assert!(s.row(1).iter().all(|v| v.is_nan()));
+        assert_eq!(s.timestamps_ms.len(), 4);
+    }
+
+    #[test]
+    fn cutoff_does_not_parse_power_fields_and_blanks_those_tiles() {
+        // 상한 2020-10-30 이후 행의 전력 칸은 파싱하지 않는다(읽지 않음): 잘못된 텍스트여도 오류가 없다.
+        let text = format!(
+            "{HDR}\n{FILL}\
+             2020-10-29 00:00:00,2412,1,1.0,1.0\n\
+             2020-10-30 00:00:00,2412,1,nope,???\n\
+             2020-10-30 00:00:05,2437,1,garbage,\n"
+        );
+        let (s, r) = run(&text, &opts("2020-10-30")).unwrap();
+        assert_eq!(r.visits_after_cutoff, 2);
+        assert_eq!(r.power_fields_skipped_after_cutoff, 4);
+        assert_eq!(r.after_cutoff_visits_per_channel, vec![1, 1, 0]);
+        // 상한 이전 행만 파싱: 2 칸 + 채움 행 6 칸
+        assert_eq!(r.power_fields_parsed_before_cutoff, 8);
+        // 상한 이후 프레임(마지막 행)은 모두 결측
+        let last = s.n_rows() - 1;
+        assert!(s.row(last).iter().all(|v| v.is_nan()), "{:?}", s.row(last));
+        // 상한 날짜의 자정(UTC) 이후 행은 모두 결측이어야 한다
+        let cut = match Tz::AmericaDenver.local_to_utc(days_from_civil(2020, 10, 30) * MS_PER_DAY) {
+            LocalTime::Unique(t) => t,
+            other => panic!("{other:?}"),
+        };
+        for (r, &t) in s.timestamps_ms.iter().enumerate() {
+            if t >= cut {
+                assert!(
+                    s.row(r).iter().all(|v| v.is_nan()),
+                    "row {r} after cutoff has a value"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn bad_power_before_cutoff_is_an_error_with_line_number() {
+        let text = format!("{HDR}\n2020-10-29 00:00:00,2412,1,nope,1.0\n");
+        let e = run(&text, &opts("2020-10-30")).unwrap_err();
+        assert!(e.contains("line 2") && e.contains("nope"), "{e}");
+    }
+
+    #[test]
+    fn dst_repeated_hour_and_spring_gap_are_dropped() {
+        let text = format!(
+            "{HDR}\n{FILL}\
+             2020-03-08 02:30:00,2412,1,1.0,1.0\n\
+             2020-03-08 01:30:00,2412,1,1.0,1.0\n\
+             2020-11-01 01:30:00,2437,1,1.0,1.0\n\
+             2020-11-01 00:30:00,2437,1,1.0,1.0\n"
+        );
+        let (_, r) = run(&text, &opts("2020-12-31")).unwrap();
+        assert_eq!(r.rows_nonexistent_local, 1);
+        assert_eq!(r.rows_ambiguous_local, 1);
+        // 유효 방문 2 개 + 채움 3 개
+        assert_eq!(r.visits_before_cutoff, 5);
+    }
+
+    #[test]
+    fn other_frequencies_are_skipped_and_counted() {
+        let text = format!(
+            "{HDR}\n{FILL}\
+             2020-08-24 00:00:00,2450,1,1.0,1.0\n\
+             2020-08-24 00:00:10,2412,1,1.0,1.0\n"
+        );
+        let (_, r) = run(&text, &opts("2020-12-31")).unwrap();
+        assert_eq!(r.rows_other_frequency, 1);
+        assert_eq!(r.visits_before_cutoff, 3 + 1);
+    }
+
+    #[test]
+    fn dt_tile_rounds_the_p99_interval_up_to_ten_seconds() {
+        // 채널 0 의 간격 12.5 s 만 있다: p99 = 12.5 s → 올림 20 s
+        let mut text = String::from(HDR);
+        text.push('\n');
+        for i in 0..10 {
+            text.push_str(&format!("{},2412,1,1.0,1.0\n", fmt_hms_ms(i * 12_500)));
+        }
+        text.push_str(FILL);
+        let (_, r) = run(&text, &opts("2020-12-31")).unwrap();
+        assert_eq!(r.dt_p99_raw_ms, 12_500);
+        assert_eq!(r.dt_tile_ms, 20_000);
+    }
+
+    #[test]
+    fn intervals_above_five_minutes_do_not_move_the_quantile() {
+        // 6 s 간격 방문 99 개(간격 98 개) + 50 분 뒤 한 개: 5 분 초과 간격은 버린다 → p99 = 6 s, Δt = 10 s
+        let mut text = String::from(HDR);
+        text.push('\n');
+        let mut secs: Vec<i64> = (0..99).map(|i| i * 6).collect();
+        secs.push(3_000 + 588);
+        for s in secs {
+            text.push_str(&format!(
+                "2020-08-24 {:02}:{:02}:{:02},2412,1,1.0,1.0\n",
+                s / 3600,
+                (s / 60) % 60,
+                s % 60
+            ));
+        }
+        let (_, r) = run(&text, &opts("2020-12-31")).unwrap();
+        assert_eq!(r.dt_p99_raw_ms, 6_000);
+        assert_eq!(r.dt_tile_ms, 10_000);
+        assert_eq!(r.intervals_used, 98);
+    }
+}

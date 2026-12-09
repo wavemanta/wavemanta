@@ -120,7 +120,7 @@ fn small_control(seed: u64) -> SynthConfig {
 /// 기대(실행 전에 적음): |Δ̂| 가 δ_min 보다 훨씬 작다. §8.2 규칙상 U < δ_min 이면 KILL 이므로 KILL 일 수 있다.
 #[test]
 #[ignore = "full tuning; release only (about a minute)"]
-fn null_control_difference_interval_contains_zero() {
+fn null_control_difference_is_small_and_not_pass() {
     let cfg = SynthConfig {
         busy_bands: 0,
         diurnal_strength: 0.0,

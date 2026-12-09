@@ -476,7 +476,7 @@ These are my readings where the draft leaves room. Each one can change the numbe
 
 1. **Inner fold count.** `K = min(3, floor((L_tr−28)/7))`, with `L_tr ≥ 35`. An earlier version used `(L_tr−27)/7` and a threshold of 34; that was an off-by-one error, corrected before any run.
 2. **Inner fold windows.** For fold m, the validation window is `[L_tr−7m, L_tr−7m+7)` and the fit window is `[0, L_tr−7m−1)`. Outer evaluation starts after the gap day.
-3. **Valid day.** A day counts when at least 50% of its frames are valid on the bins that count. A tile is valid with at least 50% of its bins finite. y is the mean of linear power over valid bins, and x = 10·log10(y).
+3. **Valid day.** A local day is valid when at least 80% of its tiles are valid (`VALID_DAY_FRACTION = 0.8`, preregistration Section 2.4). A tile is valid when at least 50% of its native cells are finite (Section 2.4). y is the mean of linear power over valid cells, and x = 10·log10(y). An earlier version of this text said "50%" for the day rule; that was wrong and the code and the preregistration both use 80%.
 4. **Tile grid.** `n_f = 16` when `N_bins ≥ 512`, else `max(1, floor(N/32))`. The 256-bin scenarios therefore use 32 tiles of 8 bins.
 5. **Floor.** `floor = max(σ_mad own, σ_mad B0)`, where σ_mad B0 is the B0-static estimate on the same fit window.
 6. **Cell validity for T1.** A cell is an hour × weekday/weekend pair, and a day qualifies for an hour when it has ≥ 50% valid frames in that hour. Cells with fewer than 4 qualifying days fall back to the pooled hour, then to B0.
@@ -609,3 +609,54 @@ $B delta-gate --input D_s7.wmpsd --out D_s7.json
 # controls (release only):
 cargo test --release -p wavemanta-core --test gate_protocol -- --ignored
 ```
+
+## 10. Channelized data: NIST `mds2-2553` adapter (draft 0.4, Section 4.1)
+
+Status: implemented and tested on synthetic input in the README format. **No real data has been read.** The raw archive `datasets/raw/nist-mds2-2553/time-series/00.tar.gz` was not opened, because the sha256 check the project owner asked for has not been confirmed. The first real run is pending that confirmation.
+
+### 10.1 What is implemented
+
+- `delta::tz` (`America/Denver`): local to UTC with the US rule (since 2007). Ambiguous local times (repeated hour at the end of daylight saving time) and nonexistent local times (spring gap) are reported as `Ambiguous` / `Nonexistent`. The adapter drops those rows (Section 2.2).
+- `delta::adapt_nist` (CLI `delta-adapt-nist`): reads the daily CSV files as one concatenated stream (`bsdtar -xOzf 00.tar.gz | wavemanta delta-adapt-nist --input - ...`). Nothing is unpacked to disk.
+  - Visit = one row on a target channel. Visit power = mean of its valid positive linear samples (mW). Empty, non-positive and non-finite cells are ignored and counted.
+  - Δt_tile (Section 4.1): the 99 % quantile of consecutive same-channel visit intervals, ignoring intervals above 5 min, using the nearest-rank rule `ceil(0.99·n)`, rounded up to a multiple of 10 s. Δt_tile must divide one day.
+  - Frame k = the UTC-aligned window `[k·Δt, (k+1)·Δt)`. A channel's frame value is the mean of its visit powers in the window, stored as dBm. A frame without a visit is missing. A visit with no valid cell is not counted as a visit, so a tile is valid only when it has at least one visit with a valid power (Section 4.1: "at least one visit" read as a visit with a value).
+- **Value read cutoff (Section 0, freeze), required.** `--value-cutoff-date YYYY-MM-DD` is mandatory. A row whose local date is on or after the cutoff is parsed for local time and frequency only. Its power fields are counted as skipped and never read. Tiles from those rows are missing in the output. Test: `cutoff_does_not_parse_power_fields_and_blanks_those_tiles`.
+- Output `.wmpsd` has `source.kind = "channelized"` and `source.tz = "America/Denver"`. A sidecar `<out>.adapter.json` records all counts and the cutoff date.
+- `delta-gate` reads the channelized flag and the time zone from `source`. Grid changes made for this:
+  - Local days are variable-length (23, 24 or 25 hours). A day is a frame range starting at a local midnight, and a day is complete only when its whole span lies inside the data.
+  - Channelized grids use one bin per tile (`n_f = 1`).
+  - Events for channelized data occupy one channel (Section 4.1): channel drawn uniformly, no bandwidth draw and no guard band. The no-overlap rule applies within a channel, enlarged by one frame in time, and redraws the channel up to 100 times.
+  - B0-clutter neighbourhood is `{j}` for channelized grids (`clutter_mask(..., channelized = true)`).
+- Regression: for fixed-offset grids the schedule and day structure are unchanged. Re-running `delta-gate` on the stored D_s7 input reproduces the stored report exactly (outcome, T\*, S\*, Δ̂, every M, drop counts).
+
+### 10.2 README format: assumptions (not verified against the real file)
+
+The README of `mds2-2553` was not part of this change. These assumptions follow the request and the dataset description in `docs/data/long-term-rf-candidates.md` (dwell 105 ms per channel, one sweep over all channels longer than 6 s, 0.5 ms power bins, CSV in `tar.gz`). Each one has to be checked against the README before a real run.
+
+1. Each daily CSV starts with a header line whose first three names are exactly `Local time`, `Frequency MHz`, `Sweep number`. Further columns are time-interval mean powers in linear mW. Headers are repeated per file and must have the same column count.
+2. `Local time` is `YYYY-MM-DD HH:MM:SS` with an optional fraction of seconds, in local time at site 00 (America/Denver). It is the start of the visit (dwell).
+3. Power cells are linear mW. A visit's power is the mean of its valid cells. Zero or negative cells are treated as missing, not as zero.
+4. A row is one visit on one channel. A channel is identified by `Frequency MHz` within 0.001 MHz of a centre frequency. The target centres are 2412, 2437 and 2462 MHz, which have uniform spacing (25 MHz), as the grid requires. Each channel is 4 MHz wide, but the grid uses a 25 MHz spacing only to place channels.
+5. The concatenated stream contains only the CSV members of the archive, in archive order. `bsdtar -xOzf` produces that stream. A non-CSV member would fail the header check.
+6. The `Sweep number` column is not used.
+
+### 10.3 Deviation to decide: injection at tile level
+
+Section 4.1 says an event's power is added to **each visit** that starts inside `[t0, t0+D)`. The adapter writes tile-frame means, so the visit times are not in the grid. The implementation instead adds `P · overlap_fraction`, where the overlap fraction is the share of the tile window covered by the event. This is exact when visits are spread evenly in time. For a regular sweep, the error is at most one visit per tile edge, that is at most one visit out of the tile's visits. Making it exact needs visit timestamps in the scored grid. **This is a deviation from the letter of Section 4.1 and needs a decision by the project owner.** I have not changed the protocol text.
+
+### 10.4 Tests and sanity runs
+
+- Unit tests (`delta::tz`, 6): nth-Sunday dates, offsets before and after the 2020 transitions, nonexistent 02:30 on 2020-03-08, repeated 01:30 on 2020-11-01.
+- Unit tests (`delta::adapt_nist`, 8): time parsing; visit means and missing frames (known answer); cutoff behaviour; bad power before the cutoff is an error with its line number; DST drops; other frequencies skipped; Δt rounding up (12.5 s to 20 s); intervals above 5 min ignored.
+- Grid and schedule (`gate::grid`, `gate::schedule`, `gate::baselines`): Denver days of 24/24/25/24 hours over 2020-10-30 to 11-03; day starts on local midnight; channelized events occupy one channel and do not overlap within it; injection touches only the event channel; clutter neighbour is `{j}`.
+- Sanity run (synthetic stream from a generator kept outside the repo; 64 days from 2020-10-01, which spans the DST end; four channels, 6.5 s sweeps, 2 % missing visits, 1 % empty cells): 3,334,395 rows, Δt_tile = 20 s (the 99 % interval is 13 s because of the missing visits, so Δt follows the data), 1,626 target rows dropped as repeated-hour times. `delta-gate`: PASS, Δ̂ = +0.104 [+0.098, +0.108]. **This is a synthetic input with a daytime level step. It says nothing about the NIST data.**
+- Freeze check (same stream, cutoff 2020-11-14): 781,533 visits after the cutoff, 3,126,132 power fields skipped (4 per visit), and `delta-gate` reports NOT EVALUABLE, because the evaluation days have no values. That result is a side effect of the missing values, not a freeze guard. The protocol's freeze procedure (Section 0.2: tuning record, schedule sha256, freeze entry) is not implemented in this change.
+
+### 10.5 Open items
+
+- The sha256 check of the raw archive and the README comparison (10.2) before any real read.
+- The deviation in 10.3.
+- The adapter keeps all visits in memory (about 3.3 M rows for 64 days on four channels). A full two-year run needs a streaming pass or a per-day flush.
+- Freeze procedure, Section 0.2 (tuning record, schedule sha256, amendment entry), is not implemented.
+- The synthetic sanity PASS is not evidence for H1.

@@ -348,6 +348,7 @@ pub fn run_z(g: &Grid, x: &[f64], fit: &Fit, m: &Method, end: usize) -> Vec<f64>
                 p,
                 tau_learn,
                 leak,
+                g.channelized,
             )
         }
     }
@@ -393,6 +394,8 @@ pub fn clutter_p(p_time_s: f64, dt_ms: i64) -> u32 {
 
 /// §5.2 지속 마스크. `z0` 는 B0-static 점수(무효는 NaN), `valid` 는 같은 길이 마스크.
 /// 반환: 마스크된 타일은 −∞, 나머지는 `z0`.
+///
+/// `channelized` 이면 이웃은 자기 타일뿐이다(§4.1: 채널은 주파수상 인접하지 않으므로 N(j) = {j}).
 pub fn clutter_mask(
     z0: &[f64],
     valid: &[bool],
@@ -400,6 +403,7 @@ pub fn clutter_mask(
     p: u32,
     tau_learn: f64,
     leak: u32,
+    channelized: bool,
 ) -> Vec<f64> {
     let end = z0.len() / jn;
     let leak = leak.max(1) as i64;
@@ -423,7 +427,7 @@ pub fn clutter_mask(
             if !valid[i] || z0[i].is_nan() || z0[i] < tau_learn {
                 continue;
             }
-            for jp in neighbours(j, jn) {
+            for jp in neighbour_set(j, jn, channelized) {
                 if streak[jp] == 0 || last[jp] != ki {
                     let e = evidence(streak[jp], last[jp], ki);
                     streak[jp] = (e + 1).min(65535) as u32;
@@ -437,7 +441,8 @@ pub fn clutter_mask(
             if !valid[i] {
                 continue;
             }
-            let best = neighbours(j, jn)
+            let best = neighbour_set(j, jn, channelized)
+                .into_iter()
                 .map(|jp| evidence(streak[jp], last[jp], ki))
                 .max()
                 .unwrap_or(0);
@@ -453,6 +458,15 @@ fn neighbours(j: usize, jn: usize) -> impl Iterator<Item = usize> {
     let lo = j.saturating_sub(1);
     let hi = (j + 1).min(jn - 1);
     lo..=hi
+}
+
+/// B0-clutter 이웃 집합: 주파수 인접 타일 `j−1, j, j+1`(격자 모드), 채널형이면 `{j}`(§4.1).
+fn neighbour_set(j: usize, jn: usize, channelized: bool) -> Vec<usize> {
+    if channelized {
+        vec![j]
+    } else {
+        neighbours(j, jn).collect()
+    }
 }
 
 /// 시간 국소 기준선의 이력 한 타일: 가중 히스토그램과 제외 통계.
@@ -633,12 +647,42 @@ mod tests {
         let mut z0 = vec![0.0; 13];
         z0[..4].iter_mut().for_each(|v| *v = 5.0);
         let valid = vec![true; 13];
-        let out = clutter_mask(&z0, &valid, 1, 3, 3.0, 4);
+        let out = clutter_mask(&z0, &valid, 1, 3, 3.0, 4, false);
         // 학습 후 증거: k=0→1, k=1→2, k=2→3(마스크 시작), k=3→4, 감쇠 후 k=11 까지 3, k=12 에서 2
         assert!(out[0].is_finite() && out[1].is_finite());
         assert!(out[2] == f64::NEG_INFINITY && out[3] == f64::NEG_INFINITY);
         assert!((4..=11).all(|k| out[k] == f64::NEG_INFINITY), "{out:?}");
         assert_eq!(out[12], 0.0);
+    }
+
+    #[test]
+    fn channelized_clutter_uses_only_the_own_channel_as_neighbour() {
+        // 2 채널, 모든 프레임에서 채널 0 만 기준선 초과(z0 = 5 ≥ τ_learn = 3). 누수 없음(L = 100).
+        let jn = 2usize;
+        let frames = 10usize;
+        let mut z0 = vec![0.0f64; frames * jn];
+        for k in 0..frames {
+            z0[k * jn] = 5.0;
+        }
+        let valid = vec![true; frames * jn];
+        // 격자 모드: 채널 1 은 채널 0 의 이웃이므로 증거가 쌓여 마스크된다
+        let grid = clutter_mask(&z0, &valid, jn, 2, 3.0, 100, false);
+        assert!(
+            grid.iter().skip(jn).step_by(jn).any(|v| v.is_infinite()),
+            "grid mode should mask the neighbour"
+        );
+        // 채널형: 이웃은 자기 자신뿐 → 채널 1 은 절대 마스크되지 않는다
+        let chan = clutter_mask(&z0, &valid, jn, 2, 3.0, 100, true);
+        for k in 0..frames {
+            assert!(
+                chan[k * jn + 1].is_finite(),
+                "channel 1 masked at frame {k}"
+            );
+        }
+        assert!(
+            chan.iter().step_by(jn).any(|v| v.is_infinite()),
+            "own channel should be masked once it persists"
+        );
     }
 
     #[test]

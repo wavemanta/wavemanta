@@ -134,7 +134,7 @@ pub fn prepare(
     snr: &[f64],
 ) -> Result<Prepared, String> {
     let fit = Fit::new(g, fit_days.clone())?;
-    let nref = g.n_ref(fit_days.start * g.per_day..fit_days.end * g.per_day)?;
+    let nref = g.n_ref(g.day_frame0[fit_days.start]..g.day_frame0[fit_days.end])?;
     let valid_days: Vec<usize> = scored.clone().filter(|&d| g.day_ok[d]).collect();
     let schedules = seeds
         .iter()
@@ -145,7 +145,7 @@ pub fn prepare(
         nref,
         valid_days,
         schedules,
-        run_end: scored.end * g.per_day,
+        run_end: g.day_frame0[scored.end],
         snr: snr.to_vec(),
     })
 }
@@ -416,20 +416,38 @@ pub fn run(series: &PsdSeries, opts: &GateOptions) -> Result<GateReport, String>
     let g = Grid::build(series)?;
     timings.push(json!({"stage": "grid", "seconds": t.elapsed().as_secs_f64()}));
 
-    let scope = json!([
-        "synthetic series from the harness generator (not real RF data)",
-        "constant-envelope injections; no drone ground truth",
-        "single synthetic site, UTC clock, weekends only (no holiday calendar)",
-        "not frozen; no freeze record, sha256 manifest or blinding (Section 0, P5)",
-    ]);
+    // 어댑터 출력이면 값 읽기 상한(freeze 전 평가 값 미독취)을 보고서에 남긴다.
+    let value_cutoff = series
+        .source
+        .get("value_cutoff_local_date")
+        .cloned()
+        .unwrap_or(json!(null));
+    // 범위 문구는 입력 출처에 따라 다르다. 실데이터를 합성이라고 적거나 그 반대로 적지 않는다.
+    let scope = if g.channelized {
+        json!([
+            "channelized visits from the NIST mds2-2553 adapter (draft 0.4 Section 4.1); output of delta-adapt-nist, see its sidecar for the value cutoff",
+            "injections are channel-wide, constant-envelope additions (Section 4.1 limitation)",
+            "single site (00), America/Denver local days with DST, weekends only (no holiday calendar)",
+            "not frozen; no freeze record, sha256 manifest or blinding (Section 0, P5)",
+        ])
+    } else {
+        json!([
+            "synthetic series from the harness generator (not real RF data)",
+            "constant-envelope injections; no drone ground truth",
+            "single synthetic site, UTC clock, weekends only (no holiday calendar)",
+            "not frozen; no freeze record, sha256 manifest or blinding (Section 0, P5)",
+        ])
+    };
     let grid_info = json!({
         "n_bins": g.n_bins,
         "bins_per_tile": g.n_f,
         "frequency_tiles": g.j_count,
         "frame_period_s": g.dt_ms as f64 / 1000.0,
         "available_whole_days_A": g.n_days,
-        "anchor_local_day": g.anchor_day,
-        "tz_offset_minutes": g.tz_offset_minutes,
+        "anchor_local_day": g.day_local[0],
+        "time_zone": g.tz.name(),
+        "channelized": g.channelized,
+        "value_cutoff_local_date": value_cutoff,
     });
 
     // §3 할당
@@ -655,7 +673,7 @@ pub fn run(series: &PsdSeries, opts: &GateOptions) -> Result<GateReport, String>
         .collect();
     let mut s3_rows = Vec::new();
     for (name, m) in selected.iter() {
-        let (z_val, _) = run_z_stats(&g, &g.x, &s3_prep.fit, m, f1.val_end as usize * g.per_day);
+        let (z_val, _) = run_z_stats(&g, &g.x, &s3_prep.fit, m, g.day_frame0[f1.val_end as usize]);
         let vdays: Vec<(usize, _)> = s3_val_days
             .iter()
             .map(|&d| (d, day_clean(&g, &z_val, d)))

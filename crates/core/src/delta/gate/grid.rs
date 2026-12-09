@@ -6,7 +6,8 @@
 
 use super::quant::lower_quantile;
 use super::window::day_is_valid;
-use crate::delta::series::{MS_PER_DAY, PsdSeries, TimeCtx, day_start_ms};
+use crate::delta::series::{MS_PER_DAY, PsdSeries};
+use crate::delta::tz::{LocalTime, Tz};
 
 /// §4: 주파수 묶음 크기. N_bins ≥ 512 이면 16 (V0.1 관례), 아니면 floor(N_bins/32) (최소 1).
 pub fn bins_per_tile(n_bins: usize) -> usize {
@@ -20,7 +21,7 @@ pub fn bins_per_tile(n_bins: usize) -> usize {
 #[derive(Debug, Clone)]
 pub struct Grid {
     pub n_bins: usize,
-    /// 묶음당 빈 수 `n_f`.
+    /// 묶음당 빈 수 `n_f`(채널형 데이터는 1).
     pub n_f: usize,
     /// 주파수 타일 수 `J`(끝 부분 불완전 묶음은 버린다).
     pub j_count: usize,
@@ -29,14 +30,19 @@ pub struct Grid {
     pub bin_hz: f64,
     /// 타일 시간 간격(= 행 간격, n_t = 1).
     pub dt_ms: i64,
-    /// 하루의 프레임 수.
-    pub per_day: usize,
+    /// 현지 시간대(서머타임 포함 가능).
+    pub tz: Tz,
+    /// 채널형 데이터(§4.1): 주파수 타일 = 채널 하나, 빈 폭은 채널 간격과 무관하다. 사건은 채널 하나에 주입한다.
+    pub channelized: bool,
     /// 앵커(첫 현지 자정)부터 온전한 날 수 A.
     pub n_days: usize,
     pub n_frames: usize,
-    pub tz_offset_minutes: i32,
-    /// 날 0 의 현지 날짜 번호(1970-01-01 = 0).
-    pub anchor_day: i64,
+    /// 날 d 의 첫 프레임 번호; 길이 n_days + 1(마지막 값 = n_frames). 날마다 프레임 수가 다를 수 있다(서머타임).
+    pub day_frame0: Vec<usize>,
+    /// 날 d 의 현지 자정(UTC ms); 길이 n_days + 1(마지막 값 = 끝 경계).
+    pub day_utc0: Vec<i64>,
+    /// 날 d 의 현지 날짜 번호(1970-01-01 = 0).
+    pub day_local: Vec<i64>,
     /// 프레임 시작 시각(UTC ms). 길이 n_frames.
     pub frame_ts: Vec<i64>,
     /// 프레임의 현지 시각(0–23).
@@ -62,22 +68,22 @@ impl Grid {
 
     /// 날 d 의 프레임 범위.
     pub fn day_frames(&self, d: usize) -> std::ops::Range<usize> {
-        d * self.per_day..(d + 1) * self.per_day
+        self.day_frame0[d]..self.day_frame0[d + 1]
     }
 
     /// 날 d 의 현지 날짜 번호.
     pub fn local_day(&self, d: usize) -> i64 {
-        self.anchor_day + d as i64
+        self.day_local[d]
     }
 
     /// 날 d 가 주말(토·일)인지.
     pub fn day_is_weekend(&self, d: usize) -> bool {
-        self.weekend[d * self.per_day]
+        self.weekend[self.day_frame0[d]]
     }
 
     /// 날 d 의 현지 자정(UTC ms).
     pub fn day_start_ms(&self, d: usize) -> i64 {
-        day_start_ms(self.local_day(d), self.tz_offset_minutes)
+        self.day_utc0[d]
     }
 
     /// 빈 b 의 상한 주파수.
@@ -123,10 +129,21 @@ impl Grid {
     }
 
     /// 빌드: PSD 시계열 → 타일 격자. 앵커는 첫 현지 자정, 날짜는 온전한 날만 쓴다.
+    /// `series.source` 의 `kind` 가 `channelized` 이면 채널형 격자(n_f = 1, §4.1)로 만든다.
     pub fn build(s: &PsdSeries) -> Result<Grid, String> {
         s.validate()?;
+        let channelized = s
+            .source
+            .get("kind")
+            .and_then(|v| v.as_str())
+            .is_some_and(|k| k == "channelized");
+        let tz = tz_of(s)?;
         let n_bins = s.n_bins;
-        let n_f = bins_per_tile(n_bins);
+        let n_f = if channelized {
+            1
+        } else {
+            bins_per_tile(n_bins)
+        };
         let j_count = n_bins / n_f;
         if j_count == 0 {
             return Err("no complete frequency tile".into());
@@ -147,23 +164,51 @@ impl Grid {
         if ts.windows(2).any(|w| w[1] - w[0] != dt_ms) {
             return Err("irregular frame timestamps are not supported (missing rows must be present as NaN)".into());
         }
-        let per_day = (MS_PER_DAY / dt_ms) as usize;
-        // 앵커: 현지 자정(분 0)에서 시작하는 첫 프레임
-        let tz = s.tz_offset_minutes;
-        let f0 = ts
-            .iter()
-            .position(|&t| {
-                let c = TimeCtx::new(t, tz);
-                c.minute_of_day == 0
-            })
-            .ok_or("no frame starts at a local midnight")?;
-        let n_days = (ts.len() - f0) / per_day;
+        // 날의 경계 = 현지 자정(UTC). 앵커는 첫 현지 자정(≥ 첫 행). 온전한 날만 쓴다(날 전체가 데이터 안에 있어야 함).
+        let t_first = ts[0];
+        let last_end = ts[ts.len() - 1] + dt_ms;
+        let midnight = |day: i64| -> Result<i64, String> {
+            match tz.local_to_utc(day * MS_PER_DAY) {
+                LocalTime::Unique(t) => Ok(t),
+                other => Err(format!("local midnight of day {day} is {other:?}")),
+            }
+        };
+        let mut anchor = tz.local_fields(t_first).day;
+        if midnight(anchor)? < t_first {
+            anchor += 1;
+        }
+        let mut starts: Vec<i64> = Vec::new();
+        let mut d = anchor;
+        loop {
+            if midnight(d + 1)? > last_end {
+                break;
+            }
+            starts.push(midnight(d)?);
+            d += 1;
+        }
+        let n_days = starts.len();
         if n_days == 0 {
             return Err("less than one whole local day from the anchor".into());
         }
-        let n_frames = n_days * per_day;
-        let anchor_day = TimeCtx::new(ts[f0], tz).day;
-
+        let end_utc = midnight(anchor + n_days as i64)?;
+        let frame_of = |t: i64| -> Result<usize, String> {
+            let off = t - t_first;
+            if off < 0 || off % dt_ms != 0 {
+                return Err(format!("local midnight {t} ms is not on the frame grid"));
+            }
+            Ok((off / dt_ms) as usize)
+        };
+        let first = frame_of(starts[0])?;
+        let end_frame = frame_of(end_utc)?;
+        let n_frames = end_frame - first;
+        let mut day_frame0: Vec<usize> = starts
+            .iter()
+            .map(|&t| frame_of(t).map(|f| f - first))
+            .collect::<Result<_, _>>()?;
+        day_frame0.push(n_frames);
+        let mut day_utc0 = starts.clone();
+        day_utc0.push(end_utc);
+        let day_local: Vec<i64> = (0..=n_days as i64).map(|i| anchor + i).collect();
         let mut g = Grid {
             n_bins,
             n_f,
@@ -171,11 +216,13 @@ impl Grid {
             freq_start_hz: s.freq_start_hz,
             bin_hz: s.freq_step_hz,
             dt_ms,
-            per_day,
+            tz,
+            channelized,
             n_days,
             n_frames,
-            tz_offset_minutes: tz,
-            anchor_day,
+            day_frame0,
+            day_utc0,
+            day_local,
             frame_ts: Vec::with_capacity(n_frames),
             hour: Vec::with_capacity(n_frames),
             weekend: Vec::with_capacity(n_frames),
@@ -186,12 +233,12 @@ impl Grid {
             day_ok: vec![false; n_days],
         };
         for k in 0..n_frames {
-            let t = ts[f0 + k];
-            let c = TimeCtx::new(t, tz);
+            let t = ts[first + k];
+            let c = tz.local_fields(t);
             g.frame_ts.push(t);
             g.hour.push(c.hour);
             g.weekend.push(c.weekend());
-            let row = s.row(f0 + k);
+            let row = s.row(first + k);
             for (b, v) in row.iter().enumerate() {
                 g.bin_valid[k * n_bins + b] = v.is_finite();
             }
@@ -216,9 +263,18 @@ impl Grid {
         }
         for d in 0..n_days {
             let vt = g.day_valid_tiles(d);
-            g.day_ok[d] = day_is_valid(vt, j_count * per_day);
+            g.day_ok[d] = day_is_valid(vt, j_count * g.day_frames(d).len());
         }
         Ok(g)
+    }
+}
+
+/// `source.tz` 가 있으면 그 시간대(`"America/Denver"`), 없으면 `tz_offset_minutes` 고정 오프셋.
+fn tz_of(s: &PsdSeries) -> Result<Tz, String> {
+    match s.source.get("tz").and_then(|v| v.as_str()) {
+        Some("America/Denver") => Ok(Tz::AmericaDenver),
+        Some(other) => Err(format!("unsupported time zone in source: {other}")),
+        None => Ok(Tz::Fixed(s.tz_offset_minutes)),
     }
 }
 
@@ -316,5 +372,65 @@ mod tests {
         let nref = g.n_ref(g.day_frames(0)).unwrap();
         // 날 0 의 y 값(dB→선형) 정렬 순서는 dB 순서와 같다 → 셋째 값(30 dB)
         assert!((nref[0] - 1000.0).abs() < 1e-6, "{}", nref[0]);
+    }
+
+    /// 채널형·Denver 격자 시험용: 2020-10-30 00:00 ~ 2020-11-03 00:00 현지(서머타임 종료일 11-01 포함), 10 s 간격, 3 채널.
+    fn denver_channel_series() -> PsdSeries {
+        use crate::delta::series::days_from_civil;
+        use crate::delta::tz::{LocalTime, Tz};
+        let utc = |d: i64| match Tz::AmericaDenver.local_to_utc(d * MS_PER_DAY) {
+            LocalTime::Unique(t) => t,
+            other => panic!("{other:?}"),
+        };
+        let t0 = utc(days_from_civil(2020, 10, 30));
+        let t1 = utc(days_from_civil(2020, 11, 3));
+        let timestamps_ms: Vec<i64> = (0..(t1 - t0) / 10_000).map(|k| t0 + k * 10_000).collect();
+        let n = timestamps_ms.len();
+        PsdSeries {
+            n_bins: 3,
+            freq_start_hz: 2412e6,
+            freq_step_hz: 25e6,
+            tz_offset_minutes: -420,
+            quantity: None,
+            source: serde_json::json!({"kind": "channelized", "tz": "America/Denver"}),
+            timestamps_ms,
+            db: vec![0.0f32; n * 3],
+        }
+    }
+
+    #[test]
+    fn denver_days_have_their_real_lengths_and_channel_grid() {
+        let s = denver_channel_series();
+        let g = Grid::build(&s).unwrap();
+        assert!(g.channelized);
+        assert_eq!((g.n_f, g.j_count), (1, 3));
+        // 10-30 (24 h), 10-31 (24 h), 11-01 (25 h, 서머타임 종료), 11-02 (24 h)
+        assert_eq!(g.n_days, 4);
+        let lens: Vec<usize> = (0..g.n_days).map(|d| g.day_frames(d).len()).collect();
+        assert_eq!(lens, vec![8_640, 8_640, 9_000, 8_640]);
+        assert!(g.day_ok.iter().all(|&ok| ok));
+        // 날 2 의 시작은 11-01 현지 자정 = 06:00 UTC(아직 MDT), 끝은 11-02 현지 자정 = 07:00 UTC
+        assert_eq!(g.day_start_ms(2) % MS_PER_DAY, 6 * 3_600_000);
+        assert_eq!(g.day_start_ms(3) - g.day_start_ms(2), 25 * 3_600_000);
+        // 2020-10-30 금요일, 10-31 토요일, 11-01 일요일, 11-02 월요일
+        assert!(
+            !g.day_is_weekend(0)
+                && g.day_is_weekend(1)
+                && g.day_is_weekend(2)
+                && !g.day_is_weekend(3)
+        );
+    }
+
+    #[test]
+    fn denver_grid_keeps_day_boundaries_in_utc() {
+        let s = denver_channel_series();
+        let g = Grid::build(&s).unwrap();
+        // 날 경계 프레임의 시각은 현지 자정과 같다
+        for d in 0..g.n_days {
+            let f = g.day_frame0[d];
+            let c = Tz::AmericaDenver.local_fields(g.frame_ts[f]);
+            assert_eq!(c.minute_of_day, 0, "day {d}");
+            assert_eq!(c.day, g.local_day(d));
+        }
     }
 }

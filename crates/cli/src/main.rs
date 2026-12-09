@@ -50,6 +50,8 @@ enum Cmd {
     DeltaEval(Box<DeltaEvalArgs>),
     /// Run the pre-registered H1 gate protocol (docs/v0.3/preregistration.md) on a long-term PSD series.
     DeltaGate(Box<DeltaGateArgs>),
+    /// NIST mds2-2553 channel visit series (tar.gz CSV stream on stdin) -> .wmpsd (draft 0.4 §4.1).
+    DeltaAdaptNist(Box<DeltaAdaptNistArgs>),
 }
 
 /// MIN:MAX 쌍 인자.
@@ -180,6 +182,27 @@ struct DeltaGateArgs {
     /// Worker threads (default: available parallelism).
     #[arg(long)]
     threads: Option<usize>,
+}
+
+#[derive(Args)]
+struct DeltaAdaptNistArgs {
+    /// Concatenated daily CSV stream: a file path, or `-` for standard input (for example
+    /// `bsdtar -xOzf 00.tar.gz | wavemanta delta-adapt-nist --input - ...`). Never unpacked to disk.
+    #[arg(long)]
+    input: String,
+    /// Output .wmpsd path. A sidecar `<out>.adapter.json` with the counts is written next to it.
+    #[arg(long)]
+    out: PathBuf,
+    /// Values are read only for local dates before this date (YYYY-MM-DD). Rows from this date on
+    /// are parsed for time and frequency only (draft 0.4 Section 0, freeze). Required on purpose.
+    #[arg(long)]
+    value_cutoff_date: String,
+    /// Channel centre frequencies in MHz (ascending, uniform spacing).
+    #[arg(long, value_delimiter = ',', default_values_t = [2412.0f64, 2437.0, 2462.0])]
+    channels_mhz: Vec<f64>,
+    /// Local time zone: `America/Denver` (default) or `UTC`.
+    #[arg(long, default_value = "America/Denver")]
+    tz: String,
 }
 
 #[derive(Args)]
@@ -651,6 +674,46 @@ fn delta_synth(a: DeltaSynthArgs) -> Res<()> {
     Ok(())
 }
 
+fn delta_adapt_nist(a: DeltaAdaptNistArgs) -> Res<()> {
+    use wavemanta_core::delta::adapt_nist::{AdapterOptions, adapt};
+    use wavemanta_core::delta::tz::Tz;
+    let tz = match a.tz.as_str() {
+        "America/Denver" => Tz::AmericaDenver,
+        "UTC" => Tz::Fixed(0),
+        other => {
+            return Err(format!("unsupported --tz {other} (use America/Denver or UTC)").into());
+        }
+    };
+    let day = parse_date(&a.value_cutoff_date)?;
+    let opts = AdapterOptions {
+        channels_mhz: a.channels_mhz.clone(),
+        value_cutoff_day: day,
+        value_cutoff_label: a.value_cutoff_date.clone(),
+        tz,
+    };
+    let (series, report) = if a.input == "-" {
+        adapt(std::io::stdin().lock(), &opts)?
+    } else {
+        let f = std::io::BufReader::new(File::open(&a.input)?);
+        adapt(f, &opts)?
+    };
+    series.save(&a.out, Unit::Db)?;
+    let sidecar = serde_json::json!({
+        "adapter": wavemanta_core::delta::adapt_nist::ADAPTER_NAME,
+        "input": a.input,
+        "output": a.out.display().to_string(),
+        "value_cutoff_local_date": a.value_cutoff_date,
+        "channels_mhz": a.channels_mhz,
+        "tz": tz.name(),
+        "report": report,
+    });
+    let mut side = a.out.clone().into_os_string();
+    side.push(".adapter.json");
+    std::fs::write(&side, serde_json::to_string_pretty(&sidecar)?)?;
+    println!("{sidecar}");
+    Ok(())
+}
+
 fn delta_gate(a: DeltaGateArgs) -> Res<()> {
     use wavemanta_core::delta::gate::protocol::{self, GateOptions};
     let s = PsdSeries::load(&a.input)?;
@@ -746,6 +809,7 @@ fn main() -> ExitCode {
         Cmd::DeltaSynth(a) => delta_synth(*a),
         Cmd::DeltaEval(a) => delta_eval(*a),
         Cmd::DeltaGate(a) => delta_gate(*a),
+        Cmd::DeltaAdaptNist(a) => delta_adapt_nist(*a),
     };
     match r {
         Ok(()) => ExitCode::SUCCESS,

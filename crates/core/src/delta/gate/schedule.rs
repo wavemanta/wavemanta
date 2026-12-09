@@ -84,6 +84,7 @@ fn overlap(a0: f64, a1: f64, b0: f64, b1: f64) -> f64 {
 
 impl Schedule {
     /// §6.2 일정. `days` 는 채점 날짜 범위(격자 날 번호), `nref` 는 맞춤 구간의 N_ref(j).
+    /// 채널형 격자(§4.1)면 채널 하나에 주입하는 일정을 만든다.
     pub fn build(
         g: &Grid,
         days: std::ops::Range<usize>,
@@ -96,24 +97,29 @@ impl Schedule {
         if days.end > g.n_days || days.start >= days.end {
             return Err("scored days outside the grid".into());
         }
+        if g.channelized {
+            return Self::build_channels(g, days, seed, nref);
+        }
         let mut rng = Rng::stream(seed, STREAM_NAME);
         let (band_lo, band_hi) = g.band_hz();
         let w_hz = (g.n_f as f64) * g.bin_hz; // 타일 폭
         let dt = g.dt_ms;
         let d_min = (60_000i64).max(3 * dt) as f64;
         let d_max = (1_800_000f64).max(10.0 * d_min);
-        let end_ms = g.day_start_ms(days.end - 1) + super::super::series::MS_PER_DAY;
+        let end_ms = g.day_start_ms(days.end);
 
         let mut placed: Vec<Placed> = Vec::new();
         let mut out = Vec::new();
         let mut drops = DropCounts::default();
         for d in days.clone() {
-            for h in 0..24i64 {
+            // 사건: 날의 UTC 시각 시간마다 하나(서머타임 날은 23 또는 25 개)
+            let n_h = (g.day_start_ms(d + 1) - g.day_start_ms(d)) / 3_600_000;
+            for i in 0..n_h {
                 let u_start = rng.uniform();
                 let u_dur = rng.uniform();
                 let bw_idx = rng.below(BW_TILE_MULTIPLES.len());
                 let bw = BW_TILE_MULTIPLES[bw_idx] as f64 * w_hz;
-                let t0 = g.day_start_ms(d) + h * 3_600_000 + (u_start * 3_600_000.0).floor() as i64;
+                let t0 = g.day_start_ms(d) + i * 3_600_000 + (u_start * 3_600_000.0).floor() as i64;
                 let dur = (d_min * (d_max / d_min).powf(u_dur)).round() as i64;
                 let lo = band_lo + bw / 2.0 + w_hz;
                 let hi = band_hi - bw / 2.0 - w_hz;
@@ -162,6 +168,68 @@ impl Schedule {
                         Drop::InvalidDay => drops.invalid_day += 1,
                         Drop::InvalidCore => drops.invalid_core += 1,
                     },
+                }
+            }
+        }
+        drops.kept = out.len();
+        Ok(Schedule {
+            seed,
+            events: out,
+            drops,
+        })
+    }
+
+    /// §4.1 채널형: 사건은 채널 하나(주파수 타일 하나 전체)에 주입한다. 대역폭 추첨·가드 없음.
+    /// 겹침 규칙은 같은 채널 안에서만, 시간으로 한 프레임 넓혀 적용한다. 겹치면 채널을 다시 뽑는다(최대 100 회).
+    fn build_channels(
+        g: &Grid,
+        days: std::ops::Range<usize>,
+        seed: u64,
+        nref: &[f64],
+    ) -> Result<Schedule, String> {
+        let mut rng = Rng::stream(seed, STREAM_NAME);
+        let dt = g.dt_ms;
+        let d_min = (60_000i64).max(3 * dt) as f64;
+        let d_max = (1_800_000f64).max(10.0 * d_min);
+        let end_ms = g.day_start_ms(days.end);
+        let mut placed: Vec<(usize, i64, i64)> = Vec::new();
+        let mut out = Vec::new();
+        let mut drops = DropCounts::default();
+        for d in days.clone() {
+            let n_h = (g.day_start_ms(d + 1) - g.day_start_ms(d)) / 3_600_000;
+            for i in 0..n_h {
+                let u_start = rng.uniform();
+                let u_dur = rng.uniform();
+                let t0 = g.day_start_ms(d) + i * 3_600_000 + (u_start * 3_600_000.0).floor() as i64;
+                let dur = (d_min * (d_max / d_min).powf(u_dur)).round() as i64;
+                if t0 + dur > end_ms {
+                    drops.past_end += 1;
+                    continue;
+                }
+                let tt0 = t0 - dt;
+                let tt1 = t0 + dur + dt;
+                let mut chosen = None;
+                for _ in 0..MAX_FC_TRIES {
+                    let j = rng.below(g.j_count);
+                    let clash = placed
+                        .iter()
+                        .any(|&(pj, p0, p1)| pj == j && tt0 < p1 && p0 < tt1);
+                    if !clash {
+                        chosen = Some(j);
+                        break;
+                    }
+                }
+                let Some(j) = chosen else {
+                    drops.overlap += 1;
+                    continue;
+                };
+                placed.push((j, t0, t0 + dur));
+                let f_lo = g.freq_start_hz + j as f64 * g.bin_hz;
+                let f_hi = f_lo + g.bin_hz;
+                match build_event(g, d, t0, dur, f_lo, f_hi, nref) {
+                    Ok(ev) => out.push(ev),
+                    Err(Drop::InvalidDay) => drops.invalid_day += 1,
+                    Err(Drop::InvalidCore) => drops.invalid_core += 1,
                 }
             }
         }
@@ -304,6 +372,23 @@ pub fn inject(g: &Grid, events: &[Event], snr_db: f64) -> Vec<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 채널형 시험 격자: `days` 일(2020-10-30 시작, 서머타임 없는 날), 10 s 간격, 3 채널, 값 0 dB.
+    fn channel_series(days: i64) -> PsdSeries {
+        use crate::delta::series::{MS_PER_DAY, days_from_civil};
+        let t0 = days_from_civil(2020, 10, 30) * MS_PER_DAY + 6 * 3_600_000; // 2020-10-30 00:00 MDT = 06:00 UTC
+        let n = (days * 8_640) as usize;
+        PsdSeries {
+            n_bins: 3,
+            freq_start_hz: 2412e6,
+            freq_step_hz: 25e6,
+            tz_offset_minutes: -360,
+            quantity: None,
+            source: serde_json::json!({"kind": "channelized", "tz": "America/Denver"}),
+            timestamps_ms: (0..n as i64).map(|k| t0 + k * 10_000).collect(),
+            db: vec![0.0f32; n * 3],
+        }
+    }
     use crate::delta::gate::grid::Grid;
     use crate::delta::series::{MS_PER_DAY, PsdSeries};
 
@@ -409,5 +494,54 @@ mod tests {
         let sch = Schedule::build(&g, 0..3, 101, &nref).unwrap();
         assert!(sch.drops.invalid_day >= 20);
         assert!(sch.events.iter().all(|e| e.day != 1));
+    }
+
+    /// 채널형 격자(§4.1): 사건마다 채널 하나, 같은 채널 안에서 시간 겹침 없음, 사건 수는 날짜 × 시간.
+    #[test]
+    fn channelized_events_occupy_one_channel_and_do_not_overlap_within_it() {
+        let s = channel_series(2);
+        let g = Grid::build(&s).unwrap();
+        let nref = vec![1.0; g.j_count];
+        let sch = Schedule::build(&g, 0..g.n_days, 1, &nref).unwrap();
+        assert!(!sch.events.is_empty());
+        assert!(sch.events.len() <= 48);
+        let mut seen = std::collections::BTreeSet::new();
+        for e in &sch.events {
+            let js: std::collections::BTreeSet<usize> =
+                e.cells.iter().map(|c| c.idx % g.j_count).collect();
+            assert_eq!(js.len(), 1, "event spans channels {js:?}");
+            seen.insert(*js.iter().next().unwrap());
+        }
+        assert!(seen.len() > 1, "all events on one channel");
+        // 같은 채널 안 시간 겹침(프레임 1 개 넓힘) 없음
+        for (i, a) in sch.events.iter().enumerate() {
+            for b in &sch.events[i + 1..] {
+                let ja = a.cells[0].idx % g.j_count;
+                let jb = b.cells[0].idx % g.j_count;
+                if ja == jb {
+                    let dt = g.dt_ms;
+                    let overlap = a.t0_ms - dt < b.t0_ms + b.dur_ms + dt
+                        && b.t0_ms - dt < a.t0_ms + a.dur_ms + dt;
+                    assert!(!overlap, "events {i} and another overlap on channel {ja}");
+                }
+            }
+        }
+    }
+
+    /// 채널형 사건은 핵심 타일 하나(채널)에만 덮이고, 주입은 그 채널의 타일에만 닿는다.
+    #[test]
+    fn channelized_injection_touches_only_the_event_channel() {
+        let s = channel_series(2);
+        let g = Grid::build(&s).unwrap();
+        let sch = Schedule::build(&g, 0..g.n_days, 2, &vec![1.0; g.j_count]).unwrap();
+        let e = &sch.events[0];
+        let y = inject(&g, std::slice::from_ref(e), 10.0);
+        let ch = e.cells[0].idx % g.j_count;
+        // inject 는 dB 배열을 돌려준다(g.x 와 같은 단위)
+        for (i, (&a, &b)) in g.x.iter().zip(&y).enumerate() {
+            if i % g.j_count != ch {
+                assert_eq!(a, b, "tile {i} off the event channel changed");
+            }
+        }
     }
 }
