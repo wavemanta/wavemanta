@@ -11,7 +11,7 @@
 | Hypothesis | `ASSUMPTIONS.md` H1 |
 | Decision record | `docs/adr/0006-rf-delta-gate-protocol.md` (Status: Proposed) |
 | Frozen | No. Freeze record: none |
-| Dataset | NIST `mds2-2553`, raw `time series`, site 00, 2.4 GHz (chosen by the project owner, 2026-12-09). sha256 verified 2026-12-09; only timestamps and frequencies inspected, no power values |
+| Dataset | NIST `mds2-2553`, raw `time series`, site 00, 2.4 GHz (chosen by the project owner, 2026-12-09). sha256 verified 2026-12-09. Power values have been read only for local dates before 2020-09-29 (pre-freeze inspection log below); from 2020-09-29 on, only timestamps and frequencies |
 | Author | Agent draft (Claude Code), from a task delegated by the coordinating V0.3 session. Not approved by the project owner |
 
 ## 0. Pre-registration principles
@@ -44,6 +44,19 @@
    result under the frozen protocol is still computed, reported first, and
    used for the decision.
 6. No claim about H1 is made from analyses outside this protocol.
+7. The harness enforces this order (Section 11.2 P5):
+   - The data converter takes a mandatory value cutoff date and does not parse
+     power values on or after it. Before the freeze the cutoff is the first
+     day of the evaluation window.
+   - A **tuning stage** reads the training and gap windows only. It writes a
+     tuning record: window dates, `N_ref`, all schedules, the SNR-grid check,
+     every inner-fold score, the selected configurations, `T*`, `S*`, and the
+     sha256 of this file, of the input series and of the schedule files.
+   - The freeze record (step 2.5) lists the sha256 of this file, of the tuning
+     record and of the schedule files, and the commit hash.
+   - An **evaluation stage** refuses to run without a freeze record whose
+     hashes match the files it is given. It takes the selections from the
+     tuning record and does not tune.
 
 ## 1. Question and outcomes
 
@@ -99,7 +112,7 @@ freeze (not a pass).
 | Detector type of the stored values (linear average, dB average, max-hold, peak) | Linear average (dataset README) |
 | Units; quantization step `q` of stored values | Linear mW, average per 0.5 ms (dataset README); `q`: DATA-FILL |
 | Receiver configuration changes inside the candidate span | None documented; **unverified** |
-| Available span `A` (Section 3) and fold dates, local and UTC: train, gap, evaluation; each inner fold's fit, gap and validation | `A` = 63 (2020-08-24 to 2020-10-25). Train 2020-08-24 to 09-27 (35 days), gap 09-28, evaluation 09-29 to 10-25 (27 days). `K` = 1: fit 08-24 to 09-19, gap 09-20, validation 09-21 to 09-27. Local days start at 06:00 UTC (no daylight saving change in the span) |
+| Available span `A` (Section 3) and fold dates, local and UTC: train, gap, evaluation; each inner fold's fit, gap and validation | No data remain after the evaluation window, so the replication of Section 8.3 is not possible on this site: INCONCLUSIVE would end as `dropped`. `A` = 63 (2020-08-24 to 2020-10-25). Train 2020-08-24 to 09-27 (35 days), gap 09-28, evaluation 09-29 to 10-25 (27 days). `K` = 1: fit 08-24 to 09-19, gap 09-20, validation 09-21 to 09-27. Local days start at 06:00 UTC (no daylight saving change in the span) |
 | Missing-data share per window (evaluation window: from metadata only) | Tiles without a visit: train 0.08 %, gap 0.00 %, evaluation 0.01 %. All 63 days valid (evaluation: 19 weekdays, 8 weekend days, before the holiday rule) |
 | Tile parameters `n_f`, `n_t`, `Δt_tile`, number of frequency tiles `J` (Section 4) | `Δt_tile` = 20 s, `J` = 3 (Section 4.1) |
 | `N_ref(j)` file and sha256 (Section 6.1) | DATA-FILL (computed) |
@@ -221,8 +234,11 @@ of Section 2.4.
 - `y[k, j]` = mean of the visit powers of channel `j` in window `k`. A tile is
   valid if it has at least one visit.
 - Injection (Sections 6.1 and 6.2): an event occupies one channel, drawn
-  uniformly. Its power is added to each visit of that channel that starts inside
-  `[t0_e, t0_e + D_e)`, with `N_ref,e = N_ref(j)`. There is no bandwidth draw
+  uniformly. Its power is added to the tile powers of that channel, weighted
+  by the share of each tile-frame that `[t0_e, t0_e + D_e)` covers, with
+  `N_ref,e = N_ref(j)`. This equals adding the power to every visit inside the
+  event when visits are evenly spread in time; it differs only in tile-frames
+  that the event covers partly. There is no bandwidth draw
   and no guard band; the no-overlap rule applies within a channel, enlarged by
   one tile-frame in time.
 - B0-clutter (Section 5.2): the channels are not adjacent in frequency, so
@@ -873,9 +889,9 @@ cycle report. It records:
 - **P4. Injection realism.** Add a secondary injection family with bursty or
   frequency-hopping emitters (duty cycle 10–50 %), closer to drone control
   links. Kept out of the primary metric to keep the gate simple.
-- **P5. Harness blinding.** The harness refuses to read evaluation-window
-  values unless a freeze record with this file's sha256 exists. This turns
-  Section 0 from a rule into a check.
+- **P5. Harness blinding.** Applied in draft 0.4 (Section 0, item 7) by the
+  coordinating agent: it enforces an existing rule and adds no pass
+  condition. The project owner can revert it when reviewing ADR-0006.
 - **P6. Link H1 to this protocol.** Once ADR-0006 is accepted, the H1 row in
   `ASSUMPTIONS.md` should point to this file and state `δ_min` and the
   outcome rules (this session does not edit `ASSUMPTIONS.md`).
@@ -962,3 +978,15 @@ no code copied.
 | 2026-12-09 | 0.4-draft | Rules for channelized data (Section 4.1); "valid span" defined (Section 2.3); DATA-FILL filled for `mds2-2553` site 00 where known | Dataset chosen by the project owner. Based on the dataset README and histogram timestamps; no power values read | No | Agent (Claude Code, coordinating session); rules not approved |
 | 2026-12-09 | 0.4-draft | DATA-FILL from raw timestamps. Section 3 "span" read as consecutive calendar days with data (Section 2.1, contiguous calendar time), partial first and last days excluded; US federal holidays chosen for T1 | Raw series downloaded; only time and frequency columns parsed | No | Agent (Claude Code, coordinating session); not approved |
 | 2026-12-09 | 0.4-draft | Inner folds without a defined metric give NOT EVALUABLE (Section 3) | Independent code review: the harness selected the first grid entry when every inner score was undefined | No | Agent (Claude Code, coordinating session); not approved |
+| 2026-12-09 | 0.4-draft | Channelized injection is defined on tile powers, not on single visits (Section 4.1) | The series format stores tile powers. Not motivated by any result; made after the discarded run below was known | No | Agent (Claude Code, coordinating session); not approved |
+| 2026-12-09 | 0.4-draft | Harness-enforced order with tuning record and freeze record (Section 0, item 7; P5 applied) | An unplanned gate run happened without it (inspection log below) | No | Agent (Claude Code, coordinating session); not approved |
+
+## Pre-freeze inspection log
+
+What has been read from the selected dataset before the freeze, beyond
+timestamps and frequencies.
+
+| Date | What | Values read | Result seen | Use |
+|---|---|---|---|---|
+| 2026-12-09 | Conversion of site 00 by the harness session with value cutoff 2020-09-29 (full archive, then the 63-day window) | Power for local dates 2020-06-09 to 2020-09-28. Checked independently on both converted files: no value is stored at or after 2020-09-29 00:00 local | Visit counts and intervals only | Input for the tuning stage |
+| 2026-12-09 | **Unplanned gate run** by the harness session on the full-archive file, before the converter had a window option. The automatic allocation used training 2020-06-10 to 08-04 and "evaluation" 2020-08-06 to 09-02 (days with data: 08-23 to 09-02, all inside the designated training window) | Same values as above; none from the designated evaluation window (2020-09-29 to 10-25) | Outcome PASS under draft 0.3 code that had not been independently reviewed. Details were not inspected by the coordinating session | **Discarded.** Not a result, not reported, not used for any choice. Later amendments state whether they were made with this knowledge |

@@ -109,7 +109,7 @@ helps baselines with a tight time-local scale.
 | Hyperparameter grids and selection rules | Agent | Proposal |
 | Band and site selection rule | Agent | Proposal |
 | Tuned scale estimator and T3-hybrid (draft 0.3), after synthetic harness results | Agent (coordinating session) | Proposal |
-| Change proposals (protocol Section 11.2) | Agent | P2 applied in draft 0.3; P1 and P3–P8 open, not applied |
+| Change proposals (protocol Section 11.2) | Agent | P2 applied in draft 0.3, P5 in draft 0.4; P1, P3, P4, P6–P8 open, not applied |
 | Dataset: `mds2-2553` raw time series, site 00, 2.4 GHz | Agent recommendation (including the "valid span" reading); chosen by the project owner, 2026-12-09 | Decided |
 | Rules for channelized data (protocol Section 4.1) | Agent | Proposal |
 | Acceptance of this ADR and freeze | Project owner | Pending |
