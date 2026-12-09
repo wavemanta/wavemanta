@@ -7,7 +7,7 @@ complete until a cycle report says so with measurements.
 |---|---|---|
 | V0.1 | Recorded-RF benchmark on RFUAV, end to end (ADR-0002) | CLI runs on a manifest clip; spectra match the SciPy reference within tolerance; synthetic-fixture tests in CI; benchmark report per contract |
 | V0.2 | Fair native comparison | Same STFT workload measured in GNU Radio and in RFUAV's pipeline; detection metrics on RFUAV with SNR sweep and recording-level splits |
-| V0.3 | **RF Delta feasibility gate** | On long-term public environment data (candidate: NIST SEA-DATA), a temporal baseline is compared with a static baseline. Pass or kill per `ASSUMPTIONS.md` H1, under the pre-registration in `docs/v0.3/preregistration.md` |
+| V0.3 | **RF Delta feasibility gate** | On long-term public environment data (NIST `mds2-2553`, 2.4 GHz, suburban residential), a temporal baseline is compared with a static baseline. Pass or kill per `ASSUMPTIONS.md` H1, under the pre-registration in `docs/v0.3/preregistration.md` |
 | V0.4 | **Decision: primary sensing approach** | New ADR based on V0.2–V0.3 results, ground-truth availability (D4) and competitive position vs. VectorWarp (H5) |
 | later | Multi-stream scaling, GPU backends, urban environment model, stability, API/UI, V1.0 | Each gated by its own measured need |
 

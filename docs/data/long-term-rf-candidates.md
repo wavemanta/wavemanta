@@ -222,3 +222,48 @@ dataset page lists channel and camera data only).
 - Catalogue of AERPAW datasets, consulted only through a search summary (not
   opened), which reported no multi-month fixed-node set:
   https://arxiv.org/abs/2510.08752
+
+## 8. Follow-up 2026-12-09: C1 histograms downloaded, coverage checked
+
+`histograms/` (14 files, 0.556 GB) was downloaded with the project owner's
+approval; sha256 values match NIST's (`datasets/manifests/nist-covid-occupancy.toml`).
+Only the frequency and local-time columns were parsed; no power values.
+Counts are for 2437 MHz. "≥ 80 %" means at least 80 % of the rows expected from
+the site's median spacing.
+
+| Site | First day | Last day | Days with data | Longest run with data | Longest run of days ≥ 80 % | Median row spacing (s) |
+|---|---|---|---|---|---|---|
+| 00 | 2020-06-18 | 2020-10-26 | 112 | 65 | 63 | 586 |
+| 01 | 2020-06-14 | 2021-07-01 | 313 | 85 | 23 | 604 |
+| 02 | 2020-06-15 | 2020-08-11 | 42 | 11 | 4 | 614 |
+| 03 | 2020-06-12 | 2021-06-28 | 181 | 41 | 32 | 792 |
+| 04 | 2020-06-17 | 2020-06-27 | 7 | 4 | 2 | 638 |
+| 05 | 2020-06-09 | 2021-06-20 | 256 | 31 | 11 | 593 |
+| 06 | 2020-06-09 | 2020-07-26 | 41 | 27 | 12 | 618 |
+| 07 | 2020-06-12 | 2021-10-03 | 465 | 114 | 56 | 883 |
+| 08 | 2020-06-19 | 2020-08-15 | 22 | 4 | 0 | 609 |
+| 09 | 2020-06-16 | 2021-03-29 | 228 | 28 | 18 | 607 |
+| 10 | 2020-06-15 | 2021-08-12 | 262 | 104 | 33 | 589 |
+| 11 | 2020-06-09 | 2021-09-22 | 188 | 28 | 21 | 592 |
+| 12 | 2020-06-12 | 2020-08-01 | 39 | 12 | 9 | 616 |
+| hospital | 2020-12-07 | 2021-09-24 | 2 | 1 | 0 | 18 |
+
+What this means for `docs/v0.3/preregistration.md`:
+
+- Sites 00, 01, 07 and 10 have at least 50 consecutive days with data.
+- Histogram rows are 10 to 15 minutes apart. The protocol's shortest injected
+  event is three tile-frames, so events would last at least 30 to 45 minutes
+  instead of the 1 to 30 minutes it targets.
+- 2.4 GHz is covered by three separate 4 MHz channels (2412, 2437, 2462 MHz).
+  The tiling and injection rules assume contiguous bins: there would be 3
+  frequency tiles, and event widths of 4 or 8 tiles cannot be placed.
+- The raw `time series` archives have finer timing (one sweep over all
+  channels takes more than 6 s) and were not downloaded. Compressed sizes:
+  site 00 7.77 GB, site 10 12.45 GB, site 01 16.62 GB, site 07 20.24 GB.
+- Section 2.3 breaks ties by "longest valid span". Site 07 is longest by
+  consecutive days with data, site 00 by consecutive days at 80 % or more. The
+  definition must be fixed before the freeze.
+- Timestamps are local time only; conversion to UTC is ambiguous in the
+  repeated hour at the end of daylight saving time.
+- Whether receiver settings stayed constant is unverified.
+

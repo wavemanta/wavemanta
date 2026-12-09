@@ -1,0 +1,34 @@
+# NIST "Distributed Sensing of Radio Spectrum Occupancy Amid COVID-19" (mds2-2553) 매니페스트
+# 2026-12-09 사용자 승인으로 histograms/ 14개만 받았다. 로컬에서 재계산한 sha256 이 NIST 게시값과 일치한다.
+# 주파수·시각 열만 파싱했다(전력값 미파싱). 결과: docs/data/long-term-rf-candidates.md
+# 원본은 datasets/raw/nist-mds2-2553/ 에 두며 커밋하지 않는다.
+
+[dataset]
+name = "Distributed Sensing of Radio Spectrum Occupancy Amid COVID-19"
+source = "https://data.nist.gov/od/id/mds2-2553"
+metadata_api = "https://data.nist.gov/rmm/records/mds2-2553"
+pdr_version = "1.0.0"
+pdr_record_modified = "2022-04-20"
+license = "NIST open license (https://www.nist.gov/open/license)"   # 전문은 아직 읽지 않았다
+
+[[files]]
+path = "histograms/<site>.csv.gz"
+file_count = 14
+total_size_bytes = 555604250
+role = "(주파수, 현지 시각)별 전력 히스토그램(0.25 dB 간격). 행 간격 약 10~15분"
+contents = [
+  { path = "histograms/00.csv.gz", size_bytes = 37360524, sha256 = "a6e97838b93dbac0965f102180d68ec3fe8fe3f0672302f5e928f66cc0b88d45" },
+  { path = "histograms/01.csv.gz", size_bytes = 89720397, sha256 = "69d6fa0fb6b391b6584e7e549747b847dae41805df6a4dda0ae99ed62c344d60" },
+  { path = "histograms/02.csv.gz", size_bytes = 10408460, sha256 = "daaacac9c190a5764e57e7547759117362234840719a1a4a9c09e04a3140ee62" },
+  { path = "histograms/03.csv.gz", size_bytes = 40610626, sha256 = "39c9566c1599cd7b3238cd84e18d2c5fd2546dd91ad4df426b263c04c2314292" },
+  { path = "histograms/04.csv.gz", size_bytes = 1470955, sha256 = "15c0af41f4a57aac9bbd3591e16852a89a99d5e3b62732df2c4c61cf2acb75bc" },
+  { path = "histograms/05.csv.gz", size_bytes = 69271836, sha256 = "a948710e06baa98de2746498384a76ca8f41a0fda052fae3332f2d3937b48862" },
+  { path = "histograms/06.csv.gz", size_bytes = 15408296, sha256 = "90faffa2529fa74f3d6c6f432231fe60743f3e11256c3791fc03c9992c70f1b6" },
+  { path = "histograms/07.csv.gz", size_bytes = 76253778, sha256 = "1973a05f62defb02a03ab97290d3d33b9db650deea7562ea465f7ee1050aba79" },
+  { path = "histograms/08.csv.gz", size_bytes = 550110, sha256 = "9e3d18aceb9a5c733ebac792e21043e8ffd7a76bb7c840a54777308d56d62cc1" },
+  { path = "histograms/09.csv.gz", size_bytes = 71055173, sha256 = "2a0805947f852570e093b837b90830b05ac778fede9f5c320630708c9341e0af" },
+  { path = "histograms/10.csv.gz", size_bytes = 69743330, sha256 = "74b1d0dca09234e85cdcb8924b36271f2e5197d1ec053cfa636dacc832cc29f2" },
+  { path = "histograms/11.csv.gz", size_bytes = 62537615, sha256 = "abec9808f337a22430382d792740e8be7bf8bfa2b25f38f75591f52dbd9073bc" },
+  { path = "histograms/12.csv.gz", size_bytes = 11154319, sha256 = "a40f30586851727d3f7ae69d8d48c47e10b3251bd3521c08613ff866ff1bb2ce" },
+  { path = "histograms/hospital.csv.gz", size_bytes = 58831, sha256 = "0239fa5cd65163c92c07334866c0b8bafd6a4a014327ca0bb9833b96f49e9246" },
+]
