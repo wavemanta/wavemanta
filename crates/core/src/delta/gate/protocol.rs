@@ -540,7 +540,7 @@ fn prologue(series: &PsdSeries, opts: &GateOptions) -> Result<Prologue, GateRepo
             opts.reps, BOOT_REPS
         ));
     }
-    let grid_info = json!({
+    let mut grid_info = json!({
         "n_bins": g.n_bins,
         "bins_per_tile": g.n_f,
         "frequency_tiles": g.j_count,
@@ -551,6 +551,7 @@ fn prologue(series: &PsdSeries, opts: &GateOptions) -> Result<Prologue, GateRepo
         "channelized": g.channelized,
         "value_cutoff_local_date": value_cutoff,
     });
+    grid_info["holidays"] = holiday_report(&g, &opts.holidays);
 
     // §3 할당
     let alloc: Allocation = match window::allocate(g.n_days as u32) {
@@ -583,6 +584,40 @@ fn prologue(series: &PsdSeries, opts: &GateOptions) -> Result<Prologue, GateRepo
         deviations,
         timings,
         t_all,
+    })
+}
+
+/// 공휴일 목록 보고: 날짜, 목록의 sha256(날짜를 `YYYY-MM-DD` 줄로 적은 본문), 데이터 범위 밖 날짜.
+/// 범위 밖 날짜는 어느 칸에도 영향을 주지 않으므로 오류가 아니라 표시다.
+fn holiday_report(g: &Grid, holidays: &[i64]) -> Value {
+    let fmt = |d: i64| {
+        let (y, m, dd) = crate::delta::series::civil_from_days(d);
+        format!("{y:04}-{m:02}-{dd:02}")
+    };
+    let mut body = String::new();
+    for &d in holidays {
+        body.push_str(&fmt(d));
+        body.push('\n');
+    }
+    // day_local 은 온전한 날의 시작 n_days + 1 개(마지막 값은 끝 경계)다. 마지막 온전한 날은 n_days - 1 번째다.
+    let first = g.day_local.first().copied().unwrap_or(0);
+    let last = g
+        .day_local
+        .get(g.n_days.saturating_sub(1))
+        .copied()
+        .unwrap_or(0);
+    let outside: Vec<String> = holidays
+        .iter()
+        .filter(|&&d| d < first || d > last)
+        .map(|&d| fmt(d))
+        .collect();
+    json!({
+        "count": holidays.len(),
+        "dates": holidays.iter().map(|&d| fmt(d)).collect::<Vec<_>>(),
+        "sha256_of_list": crate::delta::sha256::sha256_hex(body.as_bytes()),
+        "data_first_local_day": fmt(first),
+        "data_last_local_day": fmt(last),
+        "outside_data_range": outside,
     })
 }
 

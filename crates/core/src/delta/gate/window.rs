@@ -103,7 +103,7 @@ pub fn inner_folds(train: u32) -> Result<Vec<InnerFold>, String> {
 }
 
 /// §3 평가 구간 유효성: 유효 10일 이상, 그중 평일 7일 이상, 주말·공휴일 3일 이상.
-/// 공휴일 달력은 쓰지 않으므로 주말만 센다(합성 데이터 한정, harness 문서에 기록).
+/// 호출자는 `Grid.weekend` 기준으로 센다. 그 칸에는 `--holidays` 목록의 날이 포함되어 있다.
 pub fn evaluation_is_evaluable(valid_weekdays: usize, valid_weekend: usize) -> bool {
     valid_weekdays + valid_weekend >= 10 && valid_weekdays >= 7 && valid_weekend >= 3
 }

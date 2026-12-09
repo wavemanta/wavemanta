@@ -834,10 +834,19 @@ fn gate_opts(c: &GateCommonArgs) -> Res<wavemanta_core::delta::gate::protocol::G
     Ok(opts)
 }
 
+/// 합성이 아닌 입력은 공휴일 목록이 있어야 한다(목록이 평가 유효성 규칙 §3 과 T1 칸에 들어간다).
+fn require_holidays_for_real_input(s: &PsdSeries, c: &GateCommonArgs) -> Res<()> {
+    if !wavemanta_core::delta::gate::protocol::is_synthetic(s) && c.holidays.is_none() {
+        return Err("--holidays is required for non-synthetic input (the holiday list enters the cell map and the §3 validity rule)".into());
+    }
+    Ok(())
+}
+
 fn delta_tune(a: DeltaTuneArgs) -> Res<()> {
     use wavemanta_core::delta::{gate::protocol, sha256::sha256_hex};
     let c = &a.common;
     let s = PsdSeries::load(&c.input)?;
+    require_holidays_for_real_input(&s, c)?;
     let opts = gate_opts(c)?;
     let out = protocol::tune(&s, &opts)?;
     let mut record = out.record;
@@ -920,6 +929,7 @@ fn delta_evaluate(a: DeltaEvaluateArgs) -> Res<()> {
     let record: serde_json::Value = serde_json::from_slice(&tuning_bytes)?;
     let schedules: serde_json::Value = serde_json::from_slice(&sched_bytes)?;
     let s = PsdSeries::load(&c.input)?;
+    require_holidays_for_real_input(&s, c)?;
     let report = protocol::evaluate(&s, &opts, &record, &schedules)?;
     let mut v = report.json;
     v["input"] = serde_json::json!(c.input.display().to_string());

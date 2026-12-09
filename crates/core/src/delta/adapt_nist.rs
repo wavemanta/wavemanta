@@ -93,6 +93,18 @@ fn frame_at_local_midnight(tz: &Tz, day: i64, dt: i64) -> Result<i64, String> {
     }
 }
 
+/// 그레고리력 달의 날 수(윤년 포함).
+fn days_in_month(y: i64, m: u32) -> u32 {
+    match m {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        _ => {
+            let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+            if leap { 29 } else { 28 }
+        }
+    }
+}
+
 /// `YYYY-MM-DD[ T]HH:MM:SS[.fff…]` → (현지 기준 ms, 현지 날짜 번호).
 pub fn parse_local_time(s: &str) -> Result<(i64, i64), String> {
     let s = s.trim();
@@ -106,7 +118,7 @@ pub fn parse_local_time(s: &str) -> Result<(i64, i64), String> {
         parse_num::<u32>(dp.next(), "month")?,
         parse_num::<u32>(dp.next(), "day")?,
     );
-    if dp.next().is_some() || !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+    if dp.next().is_some() || !(1..=12).contains(&m) || d < 1 || d > days_in_month(y, m) {
         return Err(format!("bad date {date:?}"));
     }
     let (hms, frac) = match time.split_once('.') {
@@ -117,7 +129,11 @@ pub fn parse_local_time(s: &str) -> Result<(i64, i64), String> {
     let h = parse_num::<i64>(tp.next(), "hour")?;
     let mi = parse_num::<i64>(tp.next(), "minute")?;
     let sec = parse_num::<i64>(tp.next(), "second")?;
-    if tp.next().is_some() || h > 23 || mi > 59 || sec > 59 {
+    if tp.next().is_some()
+        || !(0..=23).contains(&h)
+        || !(0..=59).contains(&mi)
+        || !(0..=59).contains(&sec)
+    {
         return Err(format!("bad time {time:?}"));
     }
     let ms_frac = match frac {
@@ -699,4 +715,14 @@ mod tests {
         );
     }
 
+    #[test]
+    fn local_time_rejects_negative_fields_and_impossible_days() {
+        assert!(parse_local_time("2020-08-24 -1:00:00").is_err());
+        assert!(parse_local_time("2020-08-24 00:-1:00").is_err());
+        assert!(parse_local_time("2020-08-24 00:00:-1").is_err());
+        assert!(parse_local_time("2020-02-31 00:00:00").is_err());
+        assert!(parse_local_time("2021-02-29 00:00:00").is_err());
+        assert!(parse_local_time("2020-02-29 00:00:00").is_ok());
+        assert!(parse_local_time("2020-04-31 00:00:00").is_err());
+    }
 }

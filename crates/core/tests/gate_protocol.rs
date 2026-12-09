@@ -74,6 +74,31 @@ fn tuning_stage_refuses_evaluation_values() {
 }
 
 #[test]
+fn holiday_report_lists_dates_hash_and_out_of_range_days() {
+    use wavemanta_core::delta::series::days_from_civil;
+    let s = noisy_series(14, 9);
+    let inside = days_from_civil(2026, 1, 7);
+    let outside = days_from_civil(2019, 1, 1);
+    let mut opts = gate_opts(10);
+    // 목록은 정렬되어야 한다(격자가 확인한다)
+    opts.holidays = vec![outside, inside];
+    let r = protocol::run(&s, &opts).expect("run returns a report");
+    let h = &r.json["grid"]["holidays"];
+    assert_eq!(h["count"], 2);
+    assert_eq!(h["dates"], serde_json::json!(["2019-01-01", "2026-01-07"]));
+    assert_eq!(h["outside_data_range"], serde_json::json!(["2019-01-01"]));
+    assert_eq!(h["sha256_of_list"].as_str().unwrap().len(), 64);
+    // 같은 목록은 같은 해시, 다른 목록은 다른 해시
+    let mut opts2 = gate_opts(10);
+    opts2.holidays = vec![inside];
+    let r2 = protocol::run(&s, &opts2).unwrap();
+    assert_ne!(
+        r2.json["grid"]["holidays"]["sha256_of_list"],
+        h["sha256_of_list"]
+    );
+}
+
+#[test]
 fn one_shot_run_refuses_non_synthetic_input() {
     let mut s = noisy_series(64, 6);
     s.source = serde_json::Value::Null;
