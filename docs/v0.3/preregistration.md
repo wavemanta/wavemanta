@@ -167,6 +167,9 @@ All boundaries are local midnights (site time zone).
 - Gap: exactly 1 day.
 - The evaluation window must have at least 10 valid days, of which at least
   7 weekdays and at least 3 weekend or holiday days; otherwise NOT EVALUABLE.
+- An inner fold without any valid validation day, or without a defined
+  primary metric, also gives NOT EVALUABLE: no configuration is selected from
+  undefined scores.
 - Days after the evaluation window are reserved for the single replication
   allowed after INCONCLUSIVE (Section 8.3) and are not inspected before then.
 
@@ -958,3 +961,4 @@ no code copied.
 | 2026-12-09 | 0.3-draft | Scale estimator becomes a tuned choice (`mad`, `q90`, `q95`; `floor` for time-local baselines), B0-static included so both sides are tuned alike; T3-hybrid added (P2); SNR-grid check uses the `mad` forms; S5 extended | Synthetic harness results (`docs/v0.3/harness.md` Section 5.3): an hour-local MAD loses to B0 under bursty occupancy, with and without a daily cycle. No training-window or evaluation data involved | No (no dataset selected) | Agent (Claude Code, coordinating session); not approved |
 | 2026-12-09 | 0.4-draft | Rules for channelized data (Section 4.1); "valid span" defined (Section 2.3); DATA-FILL filled for `mds2-2553` site 00 where known | Dataset chosen by the project owner. Based on the dataset README and histogram timestamps; no power values read | No | Agent (Claude Code, coordinating session); rules not approved |
 | 2026-12-09 | 0.4-draft | DATA-FILL from raw timestamps. Section 3 "span" read as consecutive calendar days with data (Section 2.1, contiguous calendar time), partial first and last days excluded; US federal holidays chosen for T1 | Raw series downloaded; only time and frequency columns parsed | No | Agent (Claude Code, coordinating session); not approved |
+| 2026-12-09 | 0.4-draft | Inner folds without a defined metric give NOT EVALUABLE (Section 3) | Independent code review: the harness selected the first grid entry when every inner score was undefined | No | Agent (Claude Code, coordinating session); not approved |
