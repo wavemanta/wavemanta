@@ -47,8 +47,10 @@ pub struct Grid {
     pub frame_ts: Vec<i64>,
     /// 프레임의 현지 시각(0–23).
     pub hour: Vec<u8>,
-    /// 프레임이 주말(토·일)인지. 공휴일 달력은 없다.
+    /// 프레임이 주말(토·일)이거나 입력 공휴일 목록에 있는 날인지(§2.2 "day type": weekday 가 아닌 날).
     pub weekend: Vec<bool>,
+    /// §5.0 σ_min = max(q, 0.1 dB). `q` 는 저장값의 양자화 간격(dB)이며 기본 0.
+    pub sigma_floor_db: f64,
     /// 빈 단위 유효성, 길이 n_frames·n_bins (행 우선).
     pub bin_valid: Vec<bool>,
     /// 타일 유효성(§2.4: 빈의 50 % 이상이 유효), 길이 n_frames·J.
@@ -131,6 +133,14 @@ impl Grid {
     /// 빌드: PSD 시계열 → 타일 격자. 앵커는 첫 현지 자정, 날짜는 온전한 날만 쓴다.
     /// `series.source` 의 `kind` 가 `channelized` 이면 채널형 격자(n_f = 1, §4.1)로 만든다.
     pub fn build(s: &PsdSeries) -> Result<Grid, String> {
+        Self::build_with(s, &[])
+    }
+
+    /// `holidays`: 공휴일 현지 날짜 번호(1970-01-01 = 0), 정렬되어 있어야 한다. 주말과 같은 날 유형이다.
+    pub fn build_with(s: &PsdSeries, holidays: &[i64]) -> Result<Grid, String> {
+        if !holidays.windows(2).all(|w| w[0] < w[1]) {
+            return Err("holiday list must be sorted and unique".into());
+        }
         s.validate()?;
         let channelized = s
             .source
@@ -231,13 +241,15 @@ impl Grid {
             y: vec![f64::NAN; n_frames * j_count],
             x: vec![f64::NAN; n_frames * j_count],
             day_ok: vec![false; n_days],
+            sigma_floor_db: super::baselines::SIGMA_MIN_DB,
         };
         for k in 0..n_frames {
             let t = ts[first + k];
             let c = tz.local_fields(t);
             g.frame_ts.push(t);
             g.hour.push(c.hour);
-            g.weekend.push(c.weekend());
+            g.weekend
+                .push(c.weekend() || holidays.binary_search(&c.day).is_ok());
             let row = s.row(first + k);
             for (b, v) in row.iter().enumerate() {
                 g.bin_valid[k * n_bins + b] = v.is_finite();
@@ -432,5 +444,34 @@ mod tests {
             assert_eq!(c.minute_of_day, 0, "day {d}");
             assert_eq!(c.day, g.local_day(d));
         }
+    }
+
+    #[test]
+    fn listed_holiday_is_an_off_day_and_list_must_be_sorted() {
+        use crate::delta::series::days_from_civil;
+        // 2020-10-28 수요일부터 4 일: 평일 세 개와 주말 한 개(10-31 토는 제외 가능) 를 만든다.
+        let start = days_from_civil(2020, 10, 28);
+        let n_rows = 4 * 288;
+        let s = crate::delta::series::PsdSeries {
+            n_bins: 64,
+            freq_start_hz: 1e9,
+            freq_step_hz: 1e6,
+            tz_offset_minutes: 0,
+            quantity: None,
+            source: serde_json::Value::Null,
+            timestamps_ms: (0..n_rows as i64)
+                .map(|r| start * crate::delta::series::MS_PER_DAY + r * 300_000)
+                .collect(),
+            db: vec![0.0f32; n_rows * 64],
+        };
+        let plain = Grid::build(&s).unwrap();
+        assert!(!plain.day_is_weekend(0), "Wednesday is a weekday");
+        let hol = Grid::build_with(&s, &[start]).unwrap();
+        assert!(hol.day_is_weekend(0), "listed holiday must be an off day");
+        assert!(!hol.day_is_weekend(1), "other weekdays are unaffected");
+        assert!(
+            Grid::build_with(&s, &[start + 2, start]).is_err(),
+            "unsorted list rejected"
+        );
     }
 }

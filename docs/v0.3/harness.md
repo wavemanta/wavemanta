@@ -459,16 +459,21 @@ Implemented (with known-answer tests, section 9.3):
 - Injection (§6): one event per local hour per scored day, log-uniform duration, bandwidth in {1, 2, 4, 8} tiles, amplitude `10^(s/10)·N_ref,e`, core tiles where coverage ≥ 0.5, SNR-grid check (±5 dB shifts, at most 3 per direction).
 - Primary metric M at α = 1e-3 (§7.1): τ is the smallest observed clean score whose weighted count above it is ≤ αW; M is the mean over SNR of the day-weighted event recall.
 - Secondary metrics: S1 (realised FAR), S2 (hourly FAR dispersion V), S3 (training-calibrated τ, section 9.7), S5 (differences to `S*`), S7 (diagnostics), S10 (moving-block bootstrap sensitivity, section 9.7).
-- Day-block bootstrap (§8.1): B = 10,000, stratified weekday/weekend (unstratified if a stratum has fewer than 5 days), same weights for all baselines, percentile 95% intervals, per-replicate seed `20261205 + r`.
+- Day-block bootstrap (§8.1): B = 10,000, stratified weekday/weekend-or-holiday (unstratified if a stratum has fewer than 5 days), same weights for all baselines, percentile 95% intervals. One RNG stream seeded `20261205` (`bootstrap.rs`), not a per-replicate seed.
+- Holiday calendar: `--holidays FILE` (one YYYY-MM-DD per line) makes listed days off days, like weekends, for T1 cells, the validity rule and the bootstrap strata (§2.2).
+- σ_min = max(q, 0.1 dB) with `--quant-step-db q` (§5.0); default q = 0.
+- T2 and T3 re-evaluate at UTC-aligned instants `max(Δt_tile, 60 s)` and keep the value of the latest instant (§5.4, §5.4a). Earlier versions updated every frame; with 300 s frames the two are the same.
+- Injection contribution per tile: `ovt · Σ overlap over valid bins / (number of valid bins in the tile)` (§6.1). An earlier version divided by the overlapped valid bins only, so a 1/16 overlap contributed about 1 (fixed; test `partial_tile_coverage_is_diluted_by_all_valid_bins_of_the_tile`).
+- Inner-fold failure: a fold with no valid validation day, or a configuration with a NaN M on a fold, gives NOT EVALUABLE instead of a selection (§3).
 - Decision (§8.2): PASS if `L > 0` and `Δ̂ ≥ 0.05`; KILL if `U < 0.05`; otherwise INCONCLUSIVE; NOT EVALUABLE on the §2.1/§3 checks.
 
-Not implemented (reported in the JSON `not_implemented` field):
+Not implemented (reported in the JSON `not_implemented` field, 12 entries):
 
 - S4 (M at α = 1e-4 and 1e-2), S6 (exploratory breakdowns of R(s)), S8 (B0-clutter with VectorWarp's literal constants), S9 (evaluation-window maximum comparator).
 - §8.3 replication after INCONCLUSIVE.
 - §0 freeze procedure, sha256 records and harness blinding (P5).
 - §4 time groups with n_t > 1 (not needed: the frame period here is 300 s).
-- §2.1 real-dataset eligibility checks, §2.3 band and site selection (single synthetic site), holiday calendar for T1 and the validity rule (weekends only).
+- §2.1 real-dataset eligibility checks, §2.3 band and site selection (single synthetic site).
 
 ### 9.2 Interpretation list
 
@@ -481,14 +486,14 @@ These are my readings where the draft leaves room. Each one can change the numbe
 5. **Floor.** `floor = max(σ_mad own, σ_mad B0)`, where σ_mad B0 is the B0-static estimate on the same fit window.
 6. **Cell validity for T1.** A cell is an hour × weekday/weekend pair, and a day qualifies for an hour when it has ≥ 50% valid frames in that hour. Cells with fewer than 4 qualifying days fall back to the pooled hour, then to B0.
 7. **T2 exclusion.** Samples with z ≥ τ_excl are excluded from the histogram only while the exclusion fraction is below 0.5. Above that, all samples are admitted.
-8. **T3 location.** μ = μ_T1 + δ, where δ is the weighted lower median of residuals `x − μ_T1` on the same fit window. σ is σ_T1 under its own scale.
+8. **T3 location.** μ = μ_T1 + δ, where δ is the weighted lower median of residuals `x − μ_T1` over the samples admitted before the latest re-evaluation instant (online, like T2; §5.4a). It is not fitted on the fit window. σ is σ_T1 under its own scale.
 9. **B0-clutter neighbourhood.** Tile j uses neighbours j−1, j, j+1, the learning threshold is `z0 ≥ τ_learn`, and P = clamp(round(P_time/Δt), 2, 65535). Masked tiles get z = −∞ but stay in the denominator.
-10. **Injection tile contribution.** A tile's contribution is `ovt · mean_valid(ovf)`. An event is dropped when fewer than 50% of its core tiles are valid or its start day is invalid.
+10. **Injection tile contribution.** A tile's contribution is `ovt · Σ_{valid bins} ovf / n_valid(tile)`, where `n_valid(tile)` counts all valid bins of the tile. An event is dropped when fewer than 50% of its core tiles are valid or its start day is invalid.
 11. **Metric tie handling.** τ is an observed clean score. Weighted counts use the day weights from the bootstrap draw.
-12. **S10 block lengths.** The draft gives no block length, so I used 3 days, and 7 days when the evaluation window has at least 28 days. Both are reported.
+12. **S10 block lengths.** Section 8.1 fixes them: 3-day moving blocks always, and 7-day blocks when `L_ev ≥ 28`. Both are reported.
 13. **S3 calibration.** S3 takes the configuration selected in inner folds, fits it on the first inner fold's fit window, and sets τ from the clean scores of that fold's validation days at α = 1e-3. The threshold is then applied unchanged to the evaluation window. I read "training calibration" this way; the draft's wording on this point is not explicit.
 14. **Null-control tolerance.** The null control asserts |Δ̂| < δ_min/5 and not PASS. The first version also required the CI to contain 0; that was my expectation, not the request, and it failed on the small grid (section 9.5).
-15. **Synthetic data.** All numbers use `delta-synth` output with the stated flags. No real data were downloaded or used.
+15. **Synthetic data.** All numbers in 9.4 to 9.8 use `delta-synth` output with the stated flags. Real data are used only in section 10, in a separate run.
 
 ### 9.3 Known-answer tests
 

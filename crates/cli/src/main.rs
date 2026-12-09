@@ -182,6 +182,13 @@ struct DeltaGateArgs {
     /// Worker threads (default: available parallelism).
     #[arg(long)]
     threads: Option<usize>,
+    /// Quantization step q of the stored values, in dB (§5.0: σ_min = max(q, 0.1 dB)). 0 if unquantized.
+    #[arg(long, default_value_t = 0.0)]
+    quant_step_db: f64,
+    /// Public holidays, one YYYY-MM-DD per line (`#` starts a comment). They count as weekend days
+    /// for T1 cells, the validity rule and the bootstrap strata (§2.2).
+    #[arg(long)]
+    holidays: Option<PathBuf>,
 }
 
 #[derive(Args)]
@@ -197,6 +204,12 @@ struct DeltaAdaptNistArgs {
     /// are parsed for time and frequency only (draft 0.4 Section 0, freeze). Required on purpose.
     #[arg(long)]
     value_cutoff_date: String,
+    /// Keep only local dates on or after this date (YYYY-MM-DD). Rows before it are dropped before power is read.
+    #[arg(long)]
+    start_date: Option<String>,
+    /// Keep only local dates on or before this date (YYYY-MM-DD). Rows after it are dropped before power is read.
+    #[arg(long)]
+    end_date: Option<String>,
     /// Channel centre frequencies in MHz (ascending, uniform spacing).
     #[arg(long, value_delimiter = ',', default_values_t = [2412.0f64, 2437.0, 2462.0])]
     channels_mhz: Vec<f64>,
@@ -690,6 +703,19 @@ fn delta_adapt_nist(a: DeltaAdaptNistArgs) -> Res<()> {
         value_cutoff_day: day,
         value_cutoff_label: a.value_cutoff_date.clone(),
         tz,
+        window: match (&a.start_date, &a.end_date) {
+            (None, None) => None,
+            (s, e) => Some((
+                match s {
+                    Some(s) => parse_date(s)?,
+                    None => i64::MIN,
+                },
+                match e {
+                    Some(e) => parse_date(e)?,
+                    None => i64::MAX,
+                },
+            )),
+        },
     };
     let (series, report) = if a.input == "-" {
         adapt(std::io::stdin().lock(), &opts)?
@@ -703,6 +729,8 @@ fn delta_adapt_nist(a: DeltaAdaptNistArgs) -> Res<()> {
         "input": a.input,
         "output": a.out.display().to_string(),
         "value_cutoff_local_date": a.value_cutoff_date,
+        "window_start": a.start_date,
+        "window_end": a.end_date,
         "channels_mhz": a.channels_mhz,
         "tz": tz.name(),
         "report": report,
@@ -714,12 +742,32 @@ fn delta_adapt_nist(a: DeltaAdaptNistArgs) -> Res<()> {
     Ok(())
 }
 
+fn read_holidays(path: &std::path::Path) -> Res<Vec<i64>> {
+    let text = std::fs::read_to_string(path)?;
+    let mut days = Vec::new();
+    for line in text.lines() {
+        let line = line.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        days.push(parse_date(line)?);
+    }
+    days.sort_unstable();
+    days.dedup();
+    Ok(days)
+}
+
 fn delta_gate(a: DeltaGateArgs) -> Res<()> {
     use wavemanta_core::delta::gate::protocol::{self, GateOptions};
     let s = PsdSeries::load(&a.input)?;
     let mut opts = GateOptions {
         alpha: a.alpha,
         reps: a.bootstrap,
+        quant_step_db: a.quant_step_db,
+        holidays: match &a.holidays {
+            Some(p) => read_holidays(p)?,
+            None => Vec::new(),
+        },
         ..GateOptions::default()
     };
     if let Some(t) = a.threads {

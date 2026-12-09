@@ -284,17 +284,21 @@ fn build_event(
         for j in j_lo..j_hi {
             let mut sum_all = 0.0;
             let mut sum_valid = 0.0;
+            // §6.1: 분모는 타일의 전체 유효 빈 수다(사건과 겹친 빈만 세면 1/16 덮음이 기여 1 이 된다).
             let mut n_valid = 0usize;
             for b in j * nf..(j + 1) * nf {
+                let is_valid_bin = g.bin_valid[k * g.n_bins + b];
+                if is_valid_bin {
+                    n_valid += 1;
+                }
                 let lo = g.freq_start_hz + b as f64 * g.bin_hz;
                 let ovf = overlap(lo, lo + g.bin_hz, f_lo, f_hi) / g.bin_hz;
                 if ovf <= 0.0 {
                     continue;
                 }
                 sum_all += ovf;
-                if g.bin_valid[k * g.n_bins + b] {
+                if is_valid_bin {
                     sum_valid += ovf;
-                    n_valid += 1;
                 }
             }
             if sum_all <= 0.0 {
@@ -439,6 +443,76 @@ mod tests {
         // 빈 전력 0 dB → 선형 1. 주입 후 선형 = 1 + 10^(10/10)·N_ref,e
         let expect = 10.0 * (1.0 + 10.0 * ev.nref_e).log10();
         assert!((x[i] - expect).abs() < 1e-9, "{} vs {}", x[i], expect);
+    }
+
+    /// 512 빈(n_f = 16, J = 32) 짜리 평탄 시리즈.
+    fn flat_512(days: usize) -> PsdSeries {
+        let per_day = 288usize;
+        let n_bins = 512usize;
+        let step = MS_PER_DAY / per_day as i64;
+        let base = 1_767_571_200_000i64;
+        let n_rows = days * per_day;
+        PsdSeries {
+            n_bins,
+            freq_start_hz: 1e9,
+            freq_step_hz: 1e6,
+            tz_offset_minutes: 0,
+            quantity: None,
+            source: serde_json::Value::Null,
+            timestamps_ms: (0..n_rows as i64).map(|r| base + r * step).collect(),
+            db: vec![0.0; n_rows * n_bins],
+        }
+    }
+
+    #[test]
+    fn partial_tile_coverage_is_diluted_by_all_valid_bins_of_the_tile() {
+        // 타일 = 16 빈. 빈 15 한 개(1/16) 와 빈 16..31(완전 덮음 타일 1) 을 덮는 사건.
+        // 타일 0 의 기여는 ovt·(1/16) 이어야 한다(예전 코드는 1 을 줬다).
+        let s = flat_512(2);
+        let g = Grid::build(&s).unwrap();
+        let nref = g.n_ref(g.day_frames(0)).unwrap();
+        let t0 = g.day_start_ms(1) + 12 * 3_600_000;
+        let f_at = |b: usize| g.freq_start_hz + b as f64 * g.bin_hz;
+        let ev = build_event(&g, 1, t0, 3_600_000, f_at(15), f_at(32), &nref)
+            .ok()
+            .expect("event kept");
+        let jn = g.j_count;
+        // 타일 0 은 1/16, 타일 1 은 완전 덮음인 프레임 하나를 고른다.
+        let k = ev
+            .cells
+            .iter()
+            .find(|c| c.idx % jn == 1 && (c.cover - 1.0).abs() < 1e-12)
+            .expect("full tile")
+            .idx
+            / jn;
+        let part = ev
+            .cells
+            .iter()
+            .find(|c| c.idx == k * jn)
+            .expect("partial tile");
+        assert!(
+            (part.cover - 1.0 / 16.0).abs() < 1e-9,
+            "cover {}",
+            part.cover
+        );
+        assert!(
+            (part.contrib - 1.0 / 16.0).abs() < 1e-9,
+            "contrib {} should be 1/16 (ovt = 1)",
+            part.contrib
+        );
+        // 1/2 덮음: 빈 8..24 → 타일 0 과 1 모두 8/16.
+        let ev2 = build_event(&g, 1, t0, 3_600_000, f_at(8), f_at(24), &nref)
+            .ok()
+            .expect("event kept");
+        for j in 0..2usize {
+            let c = ev2.cells.iter().find(|c| c.idx % jn == j).unwrap();
+            assert!((c.cover - 0.5).abs() < 1e-9);
+            assert!(
+                (c.contrib - 0.5).abs() < 1e-9,
+                "j {j}: contrib {}",
+                c.contrib
+            );
+        }
     }
 
     #[test]

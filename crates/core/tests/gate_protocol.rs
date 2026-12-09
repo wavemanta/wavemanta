@@ -44,6 +44,7 @@ fn short_span_is_not_evaluable_before_any_tuning() {
         alpha: ALPHA,
         reps: 10,
         threads: 1,
+        ..Default::default()
     };
     let r = protocol::run(&s, &opts).expect("run returns a report");
     assert_eq!(r.outcome, "NOT EVALUABLE");
@@ -136,6 +137,7 @@ fn null_control_difference_is_small_and_not_pass() {
             alpha: ALPHA,
             reps: 2000,
             threads: 8,
+            ..Default::default()
         },
     )
     .unwrap();
@@ -178,6 +180,7 @@ fn positive_control_daily_level_change_passes() {
             alpha: ALPHA,
             reps: 2000,
             threads: 8,
+            ..Default::default()
         },
     )
     .unwrap();

@@ -1,7 +1,7 @@
 //! 사전등록 §5: 기준선 B0-static, T1-diurnal, T2-recent, T3-hybrid, B0-clutter 와 퍼짐 추정 방식(§5.0).
 //!
 //! 모든 기준선은 같은 형태의 `z = (x − μ)/max(σ, σ_min)` 점수를 낸다(한쪽 검정, 증가만 경보).
-//! 온라인 기준선(T2, T3, B0-clutter)은 `t_k` 이전 표본만으로 `μ, σ` 를 정하고 그 뒤에 갱신한다.
+//! 온라인 기준선(T2, T3, B0-clutter)은 `t_k` 이전 표본만으로 `μ, σ` 를 정한다. T2·T3 는 UTC 정렬 재평가 시점(§5.4)에서만 갱신한다.
 //! 무효 타일은 갱신하지 않는다(§2.4). B0-clutter 의 프레임 카운터는 무효 프레임에도 진행한다.
 
 use super::grid::Grid;
@@ -19,6 +19,8 @@ pub const MIN_CELL_DAYS: usize = 4;
 pub const CELL_HOUR_VALID_FRACTION: f64 = 0.5;
 /// §5.4: 지수 가중 기록을 다시 기준점으로 옮기는 지수 한계(2^400 은 f64 안에 든다).
 const REBASE_EXPONENT: f64 = 400.0;
+/// §5.4: 재평가 시점의 최소 간격(초 단위 60 s, ms).
+const REEVAL_MIN_MS: i64 = 60_000;
 
 const MAD_TO_SIGMA: f64 = 1.4826;
 const Z90: f64 = 1.2816;
@@ -279,7 +281,8 @@ impl Fit {
                     sample_stats(&mut v)
                 } else if q_pool[h] >= MIN_CELL_DAYS {
                     fallback.pooled += 1;
-                    let mut v = std::mem::take(&mut hour_pool[j][h]);
+                    // 시각 풀은 평일·주말 두 칸이 함께 쓰므로 비우지 않고 복사한다.
+                    let mut v = hour_pool[j][h].clone();
                     sample_stats(&mut v)
                 } else {
                     fallback.b0 += 1;
@@ -313,8 +316,9 @@ impl Fit {
     }
 }
 
-fn sigma_eff(sig: f64) -> f64 {
-    sig.max(SIGMA_MIN_DB)
+/// §5.0: `max(σ, σ_min)`. `floor` 는 `g.sigma_floor_db` (= max(q, 0.1 dB)).
+fn sigma_eff(sig: f64, floor: f64) -> f64 {
+    sig.max(floor)
 }
 
 /// 기준선 점수. 반환 길이는 `end·J`, 무효 타일은 NaN, B0-clutter 마스크 타일은 −∞.
@@ -362,7 +366,7 @@ fn run_static(g: &Grid, x: &[f64], fit: &Fit, scale: Scale, end: usize) -> Vec<f
             let i = g.idx(k, j);
             if g.valid[i] {
                 let (mu, sig) = fit.b0_at(j, scale);
-                z[i] = (x[i] - mu) / sigma_eff(sig);
+                z[i] = (x[i] - mu) / sigma_eff(sig, g.sigma_floor_db);
             }
         }
     }
@@ -378,7 +382,7 @@ fn run_t1(g: &Grid, x: &[f64], fit: &Fit, scale: Scale, end: usize) -> Vec<f64> 
         for j in 0..jn {
             let i = g.idx(k, j);
             if g.valid[i] {
-                z[i] = (x[i] - fit.t1_mu[j][c]) / sigma_eff(fit.t1_sig[s][j][c]);
+                z[i] = (x[i] - fit.t1_mu[j][c]) / sigma_eff(fit.t1_sig[s][j][c], g.sigma_floor_db);
             }
         }
     }
@@ -556,8 +560,16 @@ fn run_recent(
     let s_idx = scale.index();
     let mut z = vec![f64::NAN; end * jn];
     let mut stats = RecentStats::default();
+    // §5.4: 재평가 시점 t_r = UTC 정렬 배수 max(Δt_tile, 60 s). 시점 사이의 프레임은 가장 최근 시점의 값을 쓴다.
+    // 시점 값은 t_r 이전에 받아들인 표본으로만 정한다(시점 프레임의 표본은 아직 들어가지 않았다).
+    let period_ms = g.dt_ms.max(REEVAL_MIN_MS);
+    let mut warm_snap = vec![false; jn];
+    let mut mu_snap = vec![0.0f64; jn];
+    let mut sig_snap = vec![0.0f64; jn];
+    let mut delta_snap = vec![0.0f64; jn];
     for k in 0..end {
-        let t = g.frame_ts[k] as f64 / 1000.0;
+        let t_ms = g.frame_ts[k];
+        let t = t_ms as f64 / 1000.0;
         let mut expo = (t - t_ref) / h_sec;
         if expo > REBASE_EXPONENT {
             // 기준점 이동: 모든 가중치에 2^(−expo) 를 곱한다(상대 가중은 그대로)
@@ -570,6 +582,18 @@ fn run_recent(
             t_ref = t;
             expo = 0.0;
         }
+        if t_ms.rem_euclid(period_ms) == 0 {
+            for j in 0..jn {
+                let st = &hist[j];
+                warm_snap[j] = st.n_adm >= WARMUP_SAMPLES;
+                if warm_snap[j] {
+                    let mi = st.h.lower_quantile(0.5).unwrap_or(q_index(0.0));
+                    mu_snap[j] = q_value(mi);
+                    sig_snap[j] = st.sigma(scale, mi, fit.sig_b0[0][j]);
+                    delta_snap[j] = q_value(mi);
+                }
+            }
+        }
         let wgt = expo.exp2();
         let c = cell_of(g.hour[k], g.weekend[k]);
         for j in 0..jn {
@@ -580,26 +604,16 @@ fn run_recent(
             let xv = x[i];
             let (b0_mu, b0_sig) = fit.b0_at(j, scale);
             let st = &mut hist[j];
-            let warm = st.n_adm >= WARMUP_SAMPLES;
-            let (mu1, sig1) = if hybrid {
-                (fit.t1_mu[j][c], fit.t1_sig[s_idx][j][c])
-            } else {
-                (b0_mu, b0_sig)
-            };
+            let warm = warm_snap[j];
             let (mu, sig) = if hybrid {
-                let delta = if warm {
-                    q_value(st.h.lower_quantile(0.5).unwrap_or(q_index(0.0)))
-                } else {
-                    0.0
-                };
-                (mu1 + delta, sig1)
+                let delta = if warm { delta_snap[j] } else { 0.0 };
+                (fit.t1_mu[j][c] + delta, fit.t1_sig[s_idx][j][c])
             } else if warm {
-                let mi = st.h.lower_quantile(0.5).unwrap_or(q_index(0.0));
-                (q_value(mi), st.sigma(scale, mi, fit.sig_b0[0][j]))
+                (mu_snap[j], sig_snap[j])
             } else {
                 (b0_mu, b0_sig)
             };
-            let zi = (xv - mu) / sigma_eff(sig);
+            let zi = (xv - mu) / sigma_eff(sig, g.sigma_floor_db);
             z[i] = zi;
             stats.tiles += 1;
             if !warm {
@@ -617,7 +631,8 @@ fn run_recent(
                 st.w_exc += wgt;
                 stats.excluded += 1;
             } else {
-                let v = if hybrid { xv - mu1 } else { xv };
+                // 이력에는 T3 에서 μ_T1 을 뺀 잔차, T2 에서는 원값을 넣는다(μ_T1 은 칸마다 다르다).
+                let v = if hybrid { xv - fit.t1_mu[j][c] } else { xv };
                 st.h.add(q_index(v), wgt);
                 st.n_adm += 1;
             }
@@ -716,5 +731,94 @@ mod tests {
         };
         assert_eq!(m.describe(), "T2-recent H=4h tau_excl=none scale=q90");
         assert_eq!(m.family(), "T2-recent");
+    }
+}
+
+#[cfg(test)]
+mod review_fixes {
+    use super::*;
+    use crate::delta::series::{MS_PER_DAY, PsdSeries, days_from_civil};
+
+    /// `days` 일, 프레임 주기 `dt_s` 초, 빈 `n_bins` 개. 값 함수 `f(행)` 는 모든 빈에 같은 dB 를 준다.
+    fn series(
+        days: i64,
+        dt_s: i64,
+        n_bins: usize,
+        start_day: i64,
+        f: impl Fn(usize) -> f64,
+    ) -> PsdSeries {
+        let step = dt_s * 1000;
+        let n_rows = (days * MS_PER_DAY / step) as usize;
+        let base = start_day * MS_PER_DAY;
+        let mut db = Vec::with_capacity(n_rows * n_bins);
+        for r in 0..n_rows {
+            db.extend(std::iter::repeat_n(f(r) as f32, n_bins));
+        }
+        PsdSeries {
+            n_bins,
+            freq_start_hz: 1e9,
+            freq_step_hz: 1e6,
+            tz_offset_minutes: 0,
+            quantity: None,
+            source: serde_json::Value::Null,
+            timestamps_ms: (0..n_rows as i64).map(|r| base + r * step).collect(),
+            db,
+        }
+    }
+
+    #[test]
+    fn shared_hour_pool_is_not_emptied_by_the_first_of_two_cells() {
+        // 2020-10-30 금요일 시작 5 일(완전한 날 4 개: 금·토·일·월). 평일 2 일, 주말 2 일이라
+        // 두 칸 모두 자격 날짜가 4 미만이므로 시각 풀로 내려간다. 예전 코드는 두 번째 칸에서 실패했다.
+        let start = days_from_civil(2020, 10, 30);
+        let s = series(5, 300, 64, start, |_| 0.0);
+        let g = Grid::build(&s).unwrap();
+        assert_eq!(g.n_days, 5);
+        let fit = Fit::new(&g, 0..4).expect("pooled fallback must not fail");
+        assert_eq!(fit.fallback.pooled, CELLS * g.j_count);
+        assert_eq!(fit.fallback.b0, 0);
+    }
+
+    #[test]
+    fn sigma_floor_is_max_of_quantization_step_and_0_1_db() {
+        assert_eq!(sigma_eff(0.05, 0.1), 0.1);
+        assert_eq!(sigma_eff(0.05, 0.3), 0.3);
+        assert_eq!(sigma_eff(0.5, 0.3), 0.5);
+    }
+
+    #[test]
+    fn t2_scores_change_only_at_utc_reevaluation_instants() {
+        // Δt = 20 s, 재평가 주기 max(20 s, 60 s) = 60 s. 이력 가중치는 나중 표본일수록 크다.
+        // 프레임 0..29 = 0 dB, 30..59 = 10 dB, 60 = 0 dB, 61.. = 10 dB.
+        // 시점 프레임 60 의 이력(0..59)은 10 쪽 가중이 커서 μ = 10 이다. 프레임 60 은 z < 0,
+        // 프레임 61·62 는 같은 시점 값(μ = 10)을 써서 z = 0 이어야 한다.
+        // 프레임마다 갱신하면 프레임 61 의 이력에 0 이 하나 더 들어가 μ = 0 이 되고 z > 0 이 된다.
+        let start = days_from_civil(2020, 10, 30);
+        let s = series(2, 20, 64, start, |r| {
+            if (30..60).contains(&r) || r >= 61 {
+                10.0
+            } else {
+                0.0
+            }
+        });
+        let g = Grid::build(&s).unwrap();
+        let fit = Fit::new(&g, 0..1).unwrap();
+        let jn = g.j_count;
+        let (z, _) = run_recent(&g, &g.x, &fit, 48.0, f64::INFINITY, Scale::Mad, false, 64);
+        assert!(
+            z[60 * jn] < -1.0,
+            "frame 60 is scored against the snapshot mu = 10, got {}",
+            z[60 * jn]
+        );
+        assert!(
+            z[61 * jn].abs() < 1e-9,
+            "frame 61 must keep the instant-60 snapshot, got {}",
+            z[61 * jn]
+        );
+        assert!(
+            z[62 * jn].abs() < 1e-9,
+            "frame 62 must keep the instant-60 snapshot, got {}",
+            z[62 * jn]
+        );
     }
 }

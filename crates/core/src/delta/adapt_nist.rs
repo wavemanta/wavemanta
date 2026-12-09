@@ -20,7 +20,6 @@ use crate::delta::series::{MS_PER_DAY, MS_PER_MINUTE, PsdSeries, days_from_civil
 use crate::delta::tz::{LocalTime, Tz};
 
 pub const ADAPTER_NAME: &str = "wavemanta delta-adapt-nist (draft 0.4 §4.1)";
-const HEADER_PREFIX: &str = "Local time";
 const MS_PER_SECOND: i64 = 1000;
 const MS_PER_HOUR: i64 = 3_600_000;
 /// §4.1: 방문 간격 중 이 값보다 긴 것은 무시한다.
@@ -39,6 +38,8 @@ pub struct AdapterOptions {
     /// 출처 기록용 날짜 문자열(`YYYY-MM-DD`).
     pub value_cutoff_label: String,
     pub tz: Tz,
+    /// 기간 창(현지 날짜 번호, 양끝 포함). 밖의 행은 시각만 보고 버린다(전력 미독취). `None` 이면 제한 없음.
+    pub window: Option<(i64, i64)>,
 }
 
 /// 변환 요약. 사이드카 JSON 으로 기록한다.
@@ -65,6 +66,12 @@ pub struct AdapterReport {
     pub frames: usize,
     pub frames_with_value: usize,
     pub after_cutoff_visits_per_channel: Vec<usize>,
+    /// 채널별 방문 수(상한 이전·이후 모두, 시각이 유효한 행만).
+    pub visits_per_channel: Vec<usize>,
+    /// 기간 창 밖의 행 수(전력 열을 읽지 않는다).
+    pub rows_outside_window: usize,
+    /// 채널별 방문 간격 중앙값(5 분 이하 간격만, 하위 중앙값). 시각 검사용.
+    pub interval_median_ms: i64,
 }
 
 #[derive(Clone, Copy)]
@@ -128,8 +135,22 @@ fn parse_num<T: std::str::FromStr>(s: Option<&str>, what: &str) -> Result<T, Str
         .map_err(|_| format!("bad {what} {s:?}"))
 }
 
+/// 채널 찾기. 파일의 주파수는 유효숫자 3 자리로 적혀 있을 수 있다(예: 2412 → "2.41e+03" = 2410).
+/// 그래서 중심 주파수 ±0.5 MHz 또는 중심 주파수를 유효숫자 3 자리로 반올림한 값 ±0.5 MHz 이면 그 채널이다.
 fn channel_index(freq_mhz: f64, channels: &[f64]) -> Option<usize> {
-    channels.iter().position(|c| (freq_mhz - c).abs() < 1e-3)
+    channels.iter().position(|&c| {
+        let rounded: f64 = format!("{c:.2e}").parse().unwrap_or(c);
+        (freq_mhz - c).abs() <= 0.5 || (freq_mhz - rounded).abs() <= 0.5
+    })
+}
+
+/// 머리글의 첫 세 열 이름. README 형식(`Local time, Frequency MHz, Sweep number`)과
+/// 실제 파일 형식(`Time, Frequency, Sweep`)을 모두 받는다.
+fn is_header_line(cols: &[&str]) -> bool {
+    cols.len() >= 4
+        && matches!(cols[0], "Local time" | "Time")
+        && matches!(cols[1], "Frequency MHz" | "Frequency")
+        && matches!(cols[2], "Sweep number" | "Sweep")
 }
 
 /// 어댑터 본체. 스트림의 모든 머리글은 같아야 한다.
@@ -156,6 +177,7 @@ pub fn adapt<R: BufRead>(
     }
     let mut report = AdapterReport {
         after_cutoff_visits_per_channel: vec![0; nch],
+        visits_per_channel: vec![0; nch],
         ..Default::default()
     };
     let mut header_cols: Option<usize> = None;
@@ -168,15 +190,12 @@ pub fn adapt<R: BufRead>(
         if line.trim().is_empty() {
             continue;
         }
-        if line.starts_with(HEADER_PREFIX) {
-            let cols: Vec<&str> = line.split(',').map(str::trim).collect();
-            if cols.len() < 4
-                || cols[0] != "Local time"
-                || cols[1] != "Frequency MHz"
-                || cols[2] != "Sweep number"
-            {
+        let first_cols: Vec<&str> = line.split(',').map(str::trim).collect();
+        if matches!(first_cols[0], "Local time" | "Time") {
+            if !is_header_line(&first_cols) {
                 return Err(format!("line {ln}: unexpected header {line:?}"));
             }
+            let cols = first_cols;
             if let Some(prev) = header_cols
                 && prev != cols.len()
             {
@@ -219,6 +238,13 @@ pub fn adapt<R: BufRead>(
                 continue;
             }
         };
+        if let Some((lo, hi)) = opts.window
+            && (local_day < lo || local_day > hi)
+        {
+            report.rows_outside_window += 1;
+            continue;
+        }
+        report.visits_per_channel[j] += 1;
         if local_day >= opts.value_cutoff_day {
             // 값 읽기 상한 이후: 전력 열은 읽지도 파싱하지도 않는다.
             report.visits_after_cutoff += 1;
@@ -292,6 +318,8 @@ pub fn adapt<R: BufRead>(
         return Err("no usable visit intervals (need consecutive visits on one channel)".into());
     }
     intervals.sort_unstable();
+    report.interval_median_ms =
+        intervals[((intervals.len() as f64 * 0.5).ceil() as usize).clamp(1, intervals.len()) - 1];
     let rank = ((DT_QUANTILE * intervals.len() as f64).ceil() as usize).clamp(1, intervals.len());
     let p99 = intervals[rank - 1];
     let dt = (p99 + DT_ROUND_MS - 1) / DT_ROUND_MS * DT_ROUND_MS;
@@ -381,6 +409,7 @@ mod tests {
             value_cutoff_day: day,
             value_cutoff_label: cutoff.into(),
             tz: Tz::AmericaDenver,
+            window: None,
         }
     }
 
@@ -398,6 +427,72 @@ mod tests {
         let s = (total_ms / 1000) % 60;
         let ms = total_ms % 1000;
         format!("2020-08-24 {h:02}:{m:02}:{s:02}.{ms:03}")
+    }
+
+    #[test]
+    fn real_header_and_three_digit_frequency_labels_are_accepted() {
+        // 실제 파일: 머리글 "Time,Frequency,Sweep,…", 주파수는 "2.41e+03" 같은 유효숫자 3 자리 표기.
+        let text = "Time,Frequency,Sweep,s1\n\
+            2020-08-24 00:00:00.020999,2.41e+03,0,1e-9\n\
+            2020-08-24 00:00:06.020999,2.41e+03,0,1e-9\n\
+            2020-08-24 00:00:00.020999,2.44e+03,0,1e-9\n\
+            2020-08-24 00:00:06.020999,2.44e+03,0,1e-9\n\
+            2020-08-24 00:00:00.020999,2.46e+03,0,1e-9\n\
+            2020-08-24 00:00:06.020999,2.46e+03,0,1e-9\n\
+            2020-08-24 00:00:18.020999,2.40e+03,0,1e-9\n";
+        let o = opts("2020-09-29");
+        let (s, r) = run(text, &o).unwrap();
+        assert_eq!(r.visits_per_channel, vec![2, 2, 2]);
+        assert_eq!(r.rows_other_frequency, 1);
+        assert_eq!(s.n_bins, 3);
+    }
+
+    #[test]
+    fn unsorted_rows_give_the_same_series_and_report() {
+        let sorted = format!(
+            "{HDR}\n{}\n{}\n{}\n",
+            "2020-08-24 00:00:00,2462,0,1e-9,1e-9",
+            "2020-08-24 00:00:06,2462,0,1e-9,1e-9",
+            "2020-08-24 00:00:12,2462,0,1e-9,1e-9"
+        );
+        let shuffled = format!(
+            "{HDR}\n{}\n{}\n{}\n",
+            "2020-08-24 00:00:12,2462,0,1e-9,1e-9",
+            "2020-08-24 00:00:00,2462,0,1e-9,1e-9",
+            "2020-08-24 00:00:06,2462,0,1e-9,1e-9"
+        );
+        let (a, ra) = run(&sorted, &opts("2020-09-29")).unwrap();
+        let (b, rb) = run(&shuffled, &opts("2020-09-29")).unwrap();
+        assert_eq!(ra, rb);
+        assert_eq!(a.db.len(), b.db.len());
+        assert!(
+            a.db.iter()
+                .zip(&b.db)
+                .all(|(x, y)| x.to_bits() == y.to_bits() || (x.is_nan() && y.is_nan()))
+        );
+    }
+
+    #[test]
+    fn rows_outside_the_window_are_dropped_without_reading_power() {
+        let text = format!(
+            "{HDR}\n{}\n{}\n{}\n",
+            "2020-08-23 23:59:54,2462,0,1e-9,1e-9",
+            "2020-08-24 00:00:00,2462,0,1e-9,1e-9",
+            "2020-08-24 00:00:06,2462,0,1e-9,1e-9"
+        );
+        let day = |s: &str| parse_local_time(&format!("{s} 00:00:00")).unwrap().1;
+        let mut o = opts("2020-09-29");
+        o.window = Some((day("2020-08-24"), day("2020-10-25")));
+        let (_, r) = run(&text, &o).unwrap();
+        assert_eq!(r.rows_outside_window, 1);
+        assert_eq!(r.visits_per_channel, vec![0, 0, 2]);
+    }
+
+    #[test]
+    fn six_digit_fraction_is_read_to_milliseconds() {
+        let (ms, _) = parse_local_time("2020-08-13 19:52:24.020999").unwrap();
+        let (base, _) = parse_local_time("2020-08-13 19:52:24").unwrap();
+        assert_eq!(ms - base, 20);
     }
 
     #[test]

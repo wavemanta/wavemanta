@@ -1,0 +1,5 @@
+# US federal public holidays inside the mds2-2553 site 00 window (2020-08-24 .. 2020-10-25).
+# Source: the DATA-FILL list agreed for draft 0.4 (Section 2.2, "US federal holidays for T1").
+# Used as off days (same as weekends) by `delta-gate --holidays`. One YYYY-MM-DD per line.
+2020-09-07  # Labor Day
+2020-10-12  # Columbus Day

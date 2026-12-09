@@ -9,7 +9,9 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 
-use super::baselines::{FallbackCounts, Fit, Method, RecentStats, Scale, run_z_stats};
+use super::baselines::{
+    FallbackCounts, Fit, Method, RecentStats, SIGMA_MIN_DB, Scale, run_z_stats,
+};
 use super::bootstrap::{self, Rep};
 use super::grid::Grid;
 use super::schedule::{DropCounts, Schedule, inject};
@@ -41,7 +43,7 @@ pub const SNR_BASE_DB: [f64; 7] = [-10.0, -5.0, 0.0, 5.0, 10.0, 15.0, 20.0];
 pub const SNR_SHIFT_DB: f64 = 5.0;
 pub const SNR_MAX_SHIFTS: u32 = 3;
 
-pub const NOT_IMPLEMENTED: [&str; 10] = [
+pub const NOT_IMPLEMENTED: [&str; 12] = [
     "S4 M at alpha 1e-4 and 1e-2",
     "S6 exploratory breakdowns of R(s)",
     "S8 B0-clutter with VectorWarp literal constants",
@@ -51,7 +53,9 @@ pub const NOT_IMPLEMENTED: [&str; 10] = [
     "Section 4 time groups with n_t > 1 (frame period below 1 s)",
     "Section 2.1 real dataset eligibility checks (metadata, receiver configuration changes)",
     "Section 2.3 band and site selection (single synthetic site)",
-    "Holiday calendar for T1 and the evaluation validity rule (weekends only)",
+    "Section 4.1 visit-level injection: channelized events add ovt·(valid-bin share) per tile, an approximation of per-visit inclusion",
+    "Time zones other than America/Denver and fixed offsets; US daylight-saving rules are used for 2007 onwards only",
+    "Section 0.2 freeze step inside the gate: evaluation values are not withheld by the gate; only the adapter's value cutoff applies",
 ];
 
 #[derive(Debug, Clone)]
@@ -59,6 +63,10 @@ pub struct GateOptions {
     pub alpha: f64,
     pub reps: usize,
     pub threads: usize,
+    /// §5.0 양자화 간격 q (dB). σ_min = max(q, 0.1 dB). 저장값이 양자화되지 않았으면 0.
+    pub quant_step_db: f64,
+    /// §2.2 공휴일의 현지 날짜 번호(1970-01-01 = 0), 정렬·유일. 주말과 같은 날 유형으로 쓴다.
+    pub holidays: Vec<i64>,
 }
 
 impl Default for GateOptions {
@@ -67,6 +75,8 @@ impl Default for GateOptions {
             alpha: ALPHA,
             reps: BOOT_REPS,
             threads: std::thread::available_parallelism().map_or(1, |n| n.get()),
+            quant_step_db: 0.0,
+            holidays: Vec::new(),
         }
     }
 }
@@ -307,6 +317,25 @@ fn best_index(mbar: &[f64]) -> Option<usize> {
 struct InnerRun {
     scores: Vec<Vec<f64>>,
     fold_diag: Vec<Value>,
+    /// 폴드별 유효 검증 날짜 수.
+    valid_val_days: Vec<usize>,
+}
+
+/// 내부 폴드에 유효 검증 날짜가 없거나 M 이 NaN 이면 선택을 하지 않는다(NOT EVALUABLE 사유를 돌려준다).
+fn inner_failure(run: &InnerRun) -> Option<String> {
+    if let Some(fi) = run.valid_val_days.iter().position(|&n| n == 0) {
+        return Some(format!(
+            "inner fold {fi} has no valid validation day; tuning cannot choose a configuration"
+        ));
+    }
+    for (mi, row) in run.scores.iter().enumerate() {
+        if let Some(fi) = row.iter().position(|v| v.is_nan()) {
+            return Some(format!(
+                "inner fold {fi}: configuration {mi} has no finite M; tuning cannot choose a configuration"
+            ));
+        }
+    }
+    None
 }
 
 fn inner_run(
@@ -319,6 +348,7 @@ fn inner_run(
 ) -> Result<InnerRun, String> {
     let mut scores = vec![vec![f64::NAN; folds.len()]; methods.len()];
     let mut fold_diag = Vec::new();
+    let mut valid_val_days = Vec::new();
     for (fi, f) in folds.iter().enumerate() {
         let prep = prepare(
             g,
@@ -333,6 +363,7 @@ fn inner_run(
         for (mi, v) in res.into_iter().enumerate() {
             scores[mi][fi] = v;
         }
+        valid_val_days.push(prep.valid_days.len());
         let fb = prep.fit.fallback;
         fold_diag.push(json!({
             "fold": f.m,
@@ -343,7 +374,11 @@ fn inner_run(
             "events": drops_json(&prep.drops()),
         }));
     }
-    Ok(InnerRun { scores, fold_diag })
+    Ok(InnerRun {
+        scores,
+        fold_diag,
+        valid_val_days,
+    })
 }
 
 fn fallback_json(fb: FallbackCounts) -> Value {
@@ -413,31 +448,59 @@ pub fn run(series: &PsdSeries, opts: &GateOptions) -> Result<GateReport, String>
     let t_all = Instant::now();
     let mut timings: Vec<Value> = Vec::new();
     let t = Instant::now();
-    let g = Grid::build(series)?;
+    let mut g = Grid::build_with(series, &opts.holidays)?;
+    g.sigma_floor_db = opts.quant_step_db.max(SIGMA_MIN_DB);
     timings.push(json!({"stage": "grid", "seconds": t.elapsed().as_secs_f64()}));
 
+    // 범위 문구는 입력 출처(`source.kind`)에 따라 다르다. 출처가 적히지 않은 입력을 합성이라고 쓰지 않는다.
+    let origin = series
+        .source
+        .get("kind")
+        .and_then(|v| v.as_str())
+        .unwrap_or("undeclared");
+    let scope = if g.channelized {
+        json!([
+            "channelized visits from the NIST mds2-2553 adapter (draft 0.4 Section 4.1); see its sidecar for the value cutoff",
+            "injections are channel-wide, constant-envelope additions (Section 4.1 limitation)",
+            "not frozen; no freeze record, sha256 manifest or blinding (Section 0, P5)",
+        ])
+    } else if origin == "synthetic"
+        || series
+            .source
+            .get("generator")
+            .and_then(|v| v.as_str())
+            .is_some_and(|g| g.contains("delta-synth"))
+    {
+        json!([
+            "synthetic series from the harness generator (not real RF data)",
+            "constant-envelope injections; no drone ground truth",
+            "single synthetic site, UTC clock, weekends and listed holidays only",
+            "not frozen; no freeze record, sha256 manifest or blinding (Section 0, P5)",
+        ])
+    } else {
+        json!([
+            format!(
+                "input source.kind = \"{origin}\": origin not declared as synthetic; treat the result as unverified"
+            ),
+            "not frozen; no freeze record, sha256 manifest or blinding (Section 0, P5)",
+        ])
+    };
     // 어댑터 출력이면 값 읽기 상한(freeze 전 평가 값 미독취)을 보고서에 남긴다.
     let value_cutoff = series
         .source
         .get("value_cutoff_local_date")
         .cloned()
         .unwrap_or(json!(null));
-    // 범위 문구는 입력 출처에 따라 다르다. 실데이터를 합성이라고 적거나 그 반대로 적지 않는다.
-    let scope = if g.channelized {
-        json!([
-            "channelized visits from the NIST mds2-2553 adapter (draft 0.4 Section 4.1); output of delta-adapt-nist, see its sidecar for the value cutoff",
-            "injections are channel-wide, constant-envelope additions (Section 4.1 limitation)",
-            "single site (00), America/Denver local days with DST, weekends only (no holiday calendar)",
-            "not frozen; no freeze record, sha256 manifest or blinding (Section 0, P5)",
-        ])
-    } else {
-        json!([
-            "synthetic series from the harness generator (not real RF data)",
-            "constant-envelope injections; no drone ground truth",
-            "single synthetic site, UTC clock, weekends only (no holiday calendar)",
-            "not frozen; no freeze record, sha256 manifest or blinding (Section 0, P5)",
-        ])
-    };
+    let mut deviations: Vec<String> = Vec::new();
+    if opts.alpha != ALPHA {
+        deviations.push(format!("alpha = {} (preregistered {})", opts.alpha, ALPHA));
+    }
+    if opts.reps != BOOT_REPS {
+        deviations.push(format!(
+            "bootstrap replicates = {} (preregistered {})",
+            opts.reps, BOOT_REPS
+        ));
+    }
     let grid_info = json!({
         "n_bins": g.n_bins,
         "bins_per_tile": g.n_f,
@@ -505,6 +568,9 @@ pub fn run(series: &PsdSeries, opts: &GateOptions) -> Result<GateReport, String>
     tune_methods.extend(&t2_grid);
     tune_methods.extend(&t3_grid);
     let inner = inner_run(&g, &folds, &tune_methods, &snr, opts.alpha, opts.threads)?;
+    if let Some(reason) = inner_failure(&inner) {
+        return Ok(not_evaluable(scope, grid_info, reason, timings, t_all));
+    }
     let mbar_main: Vec<f64> = inner.scores.iter().map(|v| mean_over_folds(v)).collect();
     let nb0 = b0_grid.len();
     let nt1 = t1_grid.len();
@@ -517,6 +583,9 @@ pub fn run(series: &PsdSeries, opts: &GateOptions) -> Result<GateReport, String>
     let base_scale = b0_grid[i_b0].scale();
     let clutter_grid = grid_clutter(base_scale);
     let clutter_inner = inner_run(&g, &folds, &clutter_grid, &snr, opts.alpha, opts.threads)?;
+    if let Some(reason) = inner_failure(&clutter_inner) {
+        return Ok(not_evaluable(scope, grid_info, reason, timings, t_all));
+    }
     let mbar_clutter: Vec<f64> = clutter_inner
         .scores
         .iter()
@@ -750,6 +819,14 @@ pub fn run(series: &PsdSeries, opts: &GateOptions) -> Result<GateReport, String>
                 },
             }));
         }
+        // §8.1: T* 와 B0-static, T* 와 B0-clutter 의 차이와 구간(선택된 다섯 기준선, 같은 재표본)
+        let pair = |b: usize, name: &str| -> Value {
+            let rep: Vec<f64> = reps.iter().map(|r| r[t_idx].m - r[b].m).collect();
+            let iv = bootstrap::interval(&rep, 0.95);
+            let hat = outs[sel_out[t_idx]].point.m - outs[sel_out[b]].point.m;
+            json!({"comparison": format!("T* - {name}"), "difference": hat, "ci95": [iv.lo, iv.hi], "n_used": iv.n_used})
+        };
+        let pairwise_t_star = vec![pair(0, "B0-static"), pair(4, "B0-clutter")];
         let mut s5 = Vec::new();
         for (name, idx) in [("T1-diurnal", 1usize), ("T2-recent", 2), ("T3-hybrid", 3)] {
             let d_hat = outs[sel_out[idx]].point.m - outs[sel_out[s_idx]].point.m;
@@ -793,6 +870,7 @@ pub fn run(series: &PsdSeries, opts: &GateOptions) -> Result<GateReport, String>
             "S_star": s_star.describe(),
             "delta_T_minus_S": {"point": delta_hat, "ci95": [delta_iv.lo, delta_iv.hi], "n_used": delta_iv.n_used},
             "S5_differences_to_S_star": s5,
+            "pairwise_T_star": pairwise_t_star,
             "S2_ratio_V_T_over_V_S": {"point": v_ratio_hat, "ci95": [v_iv.lo, v_iv.hi], "n_used": v_iv.n_used},
             "per_family_scale_evaluation": per_family,
             "drops_eval": drops_json(&eval_prep.drops()),
@@ -818,6 +896,8 @@ pub fn run(series: &PsdSeries, opts: &GateOptions) -> Result<GateReport, String>
         "scope": scope,
         "outcome": outcome,
         "decision_rule": {"delta_min": DELTA_MIN, "alpha": opts.alpha, "bootstrap_reps": opts.reps, "bootstrap_seed": BOOT_SEED},
+        "deviations": deviations,
+        "confirmatory": deviations.is_empty(),
         "grid": grid_info,
         "windows": windows,
         "inner_folds": folds.iter().map(|f| json!({"m": f.m, "fit": [f.fit_start, f.fit_end], "gap_day": f.gap_day, "validation": [f.val_start, f.val_end]})).collect::<Vec<_>>(),
@@ -953,5 +1033,36 @@ mod tests {
     fn q_step_is_the_documented_resolution() {
         // §5.4: 0.05 dB 격자
         assert_eq!(crate::delta::gate::quant::Q_STEP, 0.05);
+    }
+}
+
+#[cfg(test)]
+mod review_fixes {
+    use super::*;
+
+    #[test]
+    fn inner_failure_flags_an_empty_validation_fold_and_nan_scores() {
+        let ok = InnerRun {
+            scores: vec![vec![0.5, 0.6]],
+            fold_diag: vec![],
+            valid_val_days: vec![7, 7],
+        };
+        assert!(inner_failure(&ok).is_none());
+        let empty = InnerRun {
+            scores: vec![vec![0.5, f64::NAN]],
+            fold_diag: vec![],
+            valid_val_days: vec![7, 0],
+        };
+        assert!(
+            inner_failure(&empty)
+                .unwrap()
+                .contains("no valid validation day")
+        );
+        let nan = InnerRun {
+            scores: vec![vec![0.5, f64::NAN]],
+            fold_diag: vec![],
+            valid_val_days: vec![7, 7],
+        };
+        assert!(inner_failure(&nan).unwrap().contains("no finite M"));
     }
 }
