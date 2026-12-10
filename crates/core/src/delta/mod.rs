@@ -7,12 +7,16 @@
 //! 흐름: `series`(입력) → `eval`(분할 → `baseline` 적합 → `inject` → `tiles` 점수 → `metrics` 지표·부트스트랩).
 //! `synth` 는 데이터 없이 하네스를 검증하기 위한 합성 장기 시계열 생성기다.
 
+pub mod adapt_nist;
 pub mod baseline;
 pub mod eval;
+pub mod gate;
 pub mod inject;
 pub mod metrics;
 pub mod rng;
 pub mod series;
+pub mod sha256;
 pub mod stats;
 pub mod synth;
 pub mod tiles;
+pub mod tz;
