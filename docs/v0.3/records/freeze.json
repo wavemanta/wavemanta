@@ -1,0 +1,8 @@
+{
+  "commit": "01af9ad68dd3598083e59ed0f32b2c7221457525",
+  "holidays_sha256": "a11c9a3ecdec1a1146903ca101d59202bd7bb0f2dfc5dc4b5076be1816cde868",
+  "prereg_sha256": "273e80b4bcc1af830d4697999a818f1240a679d0c935c8ecc93f4c1785d306db",
+  "record": "freeze",
+  "schedules_sha256": "719e572840e6657584feb69b35353e19ef22729e09fd832250af1fc18cbd5fc0",
+  "tuning_record_sha256": "22078c7bcc4d94a5eca4b2d0ea5a604500a21bf34fb6fa0373e685429ad82c53"
+}
