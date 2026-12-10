@@ -1,7 +1,7 @@
 # ADR-0006: Pre-registered protocol for the RF Delta gate (V0.3, H1)
 
 - Status: Proposed
-- Date: 2026-12-05 (updated 2026-12-09 for protocol draft 0.4)
+- Date: 2026-12-05 (updated 2026-12-10: protocol draft 0.4 with all data-dependent fields filled)
 - Decided by: **not decided.** Awaiting the project owner's approval.
 - Drafted by: an agent (Claude Code session on branch
   `claude/v03-preregistration-8459ac`), on a task delegated by the
@@ -92,7 +92,9 @@ threshold is fitted on evaluation negatives, which hides calibration drift
 and is biased against the temporal side, so the training-calibrated result
 (S3) is required in every report. The injection reference equals the
 B0-static location. Fixed-power injections rise more in quiet hours, which
-helps baselines with a tight time-local scale.
+helps baselines with a tight time-local scale. Site 00 has no data after
+the evaluation window, so the replication after INCONCLUSIVE is not possible
+there: an INCONCLUSIVE outcome ends as "dropped (unresolved)".
 
 ## Decision ownership
 
@@ -109,7 +111,10 @@ helps baselines with a tight time-local scale.
 | Hyperparameter grids and selection rules | Agent | Proposal |
 | Band and site selection rule | Agent | Proposal |
 | Tuned scale estimator and T3-hybrid (draft 0.3), after synthetic harness results | Agent (coordinating session) | Proposal |
-| Change proposals (protocol Section 11.2) | Agent | P2 applied in draft 0.3, P5 in draft 0.4; P1, P3, P4, P6–P8 open, not applied |
+| Change proposals (protocol Section 11.2) | Agent | P2 applied in draft 0.3, P5 in draft 0.4; P1, P3, P4, P6–P8 open, not applied. Accepting this ADR freezes the protocol without them |
+| Harness-enforced order: tuning stage, freeze record, evaluation stage, input fingerprint, holiday-list check (protocol Section 0, item 7) | Agent (coordinating session), after three independent code reviews | Proposal |
+| Tile-level injection for channelized data (Section 4.1); NOT EVALUABLE when an inner fold has no defined score (Section 3); details of S4, S6, S8, S9 (Section 7.2, harness document 9.10) | Agent (coordinating session and delegated agents) | Proposal |
+| Data-dependent values: windows, `Δt_tile` = 20 s, holidays, `q`, SNR grid −5…25 dB after one pre-registered shift, `T*` = T2-recent, `S*` = B0-clutter (tie with B0-static) | Computed by the protocol's rules from timestamps and from training-window values, 2026-12-09 and 2026-12-10 | Filled |
 | Dataset: `mds2-2553` raw time series, site 00, 2.4 GHz | Agent recommendation (including the "valid span" reading); chosen by the project owner, 2026-12-09 | Decided |
 | Rules for channelized data (protocol Section 4.1) | Agent | Proposal |
 | Acceptance of this ADR and freeze | Project owner | Pending |

@@ -1,0 +1,1451 @@
+{
+  "candidates": [
+    {
+      "M_bar": 0.10347453192685029,
+      "M_fold": [
+        0.10347453192685029
+      ],
+      "method": "B0-static scale=mad"
+    },
+    {
+      "M_bar": 0.18981072689174375,
+      "M_fold": [
+        0.18981072689174375
+      ],
+      "method": "B0-static scale=q90"
+    },
+    {
+      "M_bar": 0.13787480538334937,
+      "M_fold": [
+        0.13787480538334937
+      ],
+      "method": "B0-static scale=q95"
+    },
+    {
+      "M_bar": 0.1632106399280715,
+      "M_fold": [
+        0.1632106399280715
+      ],
+      "method": "T1-diurnal scale=mad"
+    },
+    {
+      "M_bar": 0.14689999997005243,
+      "M_fold": [
+        0.14689999997005243
+      ],
+      "method": "T1-diurnal scale=q90"
+    },
+    {
+      "M_bar": 0.14753706650420526,
+      "M_fold": [
+        0.14753706650420526
+      ],
+      "method": "T1-diurnal scale=q95"
+    },
+    {
+      "M_bar": 0.1630054779537904,
+      "M_fold": [
+        0.1630054779537904
+      ],
+      "method": "T1-diurnal scale=floor"
+    },
+    {
+      "M_bar": 0.12675491636592895,
+      "M_fold": [
+        0.12675491636592895
+      ],
+      "method": "T2-recent H=0.25h tau_excl=3 scale=mad"
+    },
+    {
+      "M_bar": 0.12225914471041348,
+      "M_fold": [
+        0.12225914471041348
+      ],
+      "method": "T2-recent H=0.25h tau_excl=3 scale=q90"
+    },
+    {
+      "M_bar": 0.10847027049171921,
+      "M_fold": [
+        0.10847027049171921
+      ],
+      "method": "T2-recent H=0.25h tau_excl=3 scale=q95"
+    },
+    {
+      "M_bar": 0.10518658577677424,
+      "M_fold": [
+        0.10518658577677424
+      ],
+      "method": "T2-recent H=0.25h tau_excl=3 scale=floor"
+    },
+    {
+      "M_bar": 0.15058519105029658,
+      "M_fold": [
+        0.15058519105029658
+      ],
+      "method": "T2-recent H=0.25h tau_excl=5 scale=mad"
+    },
+    {
+      "M_bar": 0.10706944526450071,
+      "M_fold": [
+        0.10706944526450071
+      ],
+      "method": "T2-recent H=0.25h tau_excl=5 scale=q90"
+    },
+    {
+      "M_bar": 0.08154541538785644,
+      "M_fold": [
+        0.08154541538785644
+      ],
+      "method": "T2-recent H=0.25h tau_excl=5 scale=q95"
+    },
+    {
+      "M_bar": 0.11105391957020751,
+      "M_fold": [
+        0.11105391957020751
+      ],
+      "method": "T2-recent H=0.25h tau_excl=5 scale=floor"
+    },
+    {
+      "M_bar": 0.07167929839195077,
+      "M_fold": [
+        0.07167929839195077
+      ],
+      "method": "T2-recent H=0.25h tau_excl=none scale=mad"
+    },
+    {
+      "M_bar": 0.023274479260996093,
+      "M_fold": [
+        0.023274479260996093
+      ],
+      "method": "T2-recent H=0.25h tau_excl=none scale=q90"
+    },
+    {
+      "M_bar": 0.012173833589449198,
+      "M_fold": [
+        0.012173833589449198
+      ],
+      "method": "T2-recent H=0.25h tau_excl=none scale=q95"
+    },
+    {
+      "M_bar": 0.08264057047156971,
+      "M_fold": [
+        0.08264057047156971
+      ],
+      "method": "T2-recent H=0.25h tau_excl=none scale=floor"
+    },
+    {
+      "M_bar": 0.15037029142907937,
+      "M_fold": [
+        0.15037029142907937
+      ],
+      "method": "T2-recent H=1h tau_excl=3 scale=mad"
+    },
+    {
+      "M_bar": 0.14370179724770082,
+      "M_fold": [
+        0.14370179724770082
+      ],
+      "method": "T2-recent H=1h tau_excl=3 scale=q90"
+    },
+    {
+      "M_bar": 0.123392742561087,
+      "M_fold": [
+        0.123392742561087
+      ],
+      "method": "T2-recent H=1h tau_excl=3 scale=q95"
+    },
+    {
+      "M_bar": 0.11327230652529087,
+      "M_fold": [
+        0.11327230652529087
+      ],
+      "method": "T2-recent H=1h tau_excl=3 scale=floor"
+    },
+    {
+      "M_bar": 0.17799955082793048,
+      "M_fold": [
+        0.17799955082793048
+      ],
+      "method": "T2-recent H=1h tau_excl=5 scale=mad"
+    },
+    {
+      "M_bar": 0.12247509283929761,
+      "M_fold": [
+        0.12247509283929761
+      ],
+      "method": "T2-recent H=1h tau_excl=5 scale=q90"
+    },
+    {
+      "M_bar": 0.09871516082851846,
+      "M_fold": [
+        0.09871516082851846
+      ],
+      "method": "T2-recent H=1h tau_excl=5 scale=q95"
+    },
+    {
+      "M_bar": 0.11264283764717463,
+      "M_fold": [
+        0.11264283764717463
+      ],
+      "method": "T2-recent H=1h tau_excl=5 scale=floor"
+    },
+    {
+      "M_bar": 0.1073923859724144,
+      "M_fold": [
+        0.1073923859724144
+      ],
+      "method": "T2-recent H=1h tau_excl=none scale=mad"
+    },
+    {
+      "M_bar": 0.027963139531024323,
+      "M_fold": [
+        0.027963139531024323
+      ],
+      "method": "T2-recent H=1h tau_excl=none scale=q90"
+    },
+    {
+      "M_bar": 0.008111132398003654,
+      "M_fold": [
+        0.008111132398003654
+      ],
+      "method": "T2-recent H=1h tau_excl=none scale=q95"
+    },
+    {
+      "M_bar": 0.10486329318618696,
+      "M_fold": [
+        0.10486329318618696
+      ],
+      "method": "T2-recent H=1h tau_excl=none scale=floor"
+    },
+    {
+      "M_bar": 0.18534802512937767,
+      "M_fold": [
+        0.18534802512937767
+      ],
+      "method": "T2-recent H=4h tau_excl=3 scale=mad"
+    },
+    {
+      "M_bar": 0.15462996179328184,
+      "M_fold": [
+        0.15462996179328184
+      ],
+      "method": "T2-recent H=4h tau_excl=3 scale=q90"
+    },
+    {
+      "M_bar": 0.11195966901917635,
+      "M_fold": [
+        0.11195966901917635
+      ],
+      "method": "T2-recent H=4h tau_excl=3 scale=q95"
+    },
+    {
+      "M_bar": 0.10771481582478949,
+      "M_fold": [
+        0.10771481582478949
+      ],
+      "method": "T2-recent H=4h tau_excl=3 scale=floor"
+    },
+    {
+      "M_bar": 0.1666088715072358,
+      "M_fold": [
+        0.1666088715072358
+      ],
+      "method": "T2-recent H=4h tau_excl=5 scale=mad"
+    },
+    {
+      "M_bar": 0.11644747642909115,
+      "M_fold": [
+        0.11644747642909115
+      ],
+      "method": "T2-recent H=4h tau_excl=5 scale=q90"
+    },
+    {
+      "M_bar": 0.11002206378310972,
+      "M_fold": [
+        0.11002206378310972
+      ],
+      "method": "T2-recent H=4h tau_excl=5 scale=q95"
+    },
+    {
+      "M_bar": 0.11244152938709466,
+      "M_fold": [
+        0.11244152938709466
+      ],
+      "method": "T2-recent H=4h tau_excl=5 scale=floor"
+    },
+    {
+      "M_bar": 0.1276801709419486,
+      "M_fold": [
+        0.1276801709419486
+      ],
+      "method": "T2-recent H=4h tau_excl=none scale=mad"
+    },
+    {
+      "M_bar": 0.024346047770745418,
+      "M_fold": [
+        0.024346047770745418
+      ],
+      "method": "T2-recent H=4h tau_excl=none scale=q90"
+    },
+    {
+      "M_bar": 0.004604141204707949,
+      "M_fold": [
+        0.004604141204707949
+      ],
+      "method": "T2-recent H=4h tau_excl=none scale=q95"
+    },
+    {
+      "M_bar": 0.10560428291716208,
+      "M_fold": [
+        0.10560428291716208
+      ],
+      "method": "T2-recent H=4h tau_excl=none scale=floor"
+    },
+    {
+      "M_bar": 0.16215666286612065,
+      "M_fold": [
+        0.16215666286612065
+      ],
+      "method": "T2-recent H=12h tau_excl=3 scale=mad"
+    },
+    {
+      "M_bar": 0.13727121964363406,
+      "M_fold": [
+        0.13727121964363406
+      ],
+      "method": "T2-recent H=12h tau_excl=3 scale=q90"
+    },
+    {
+      "M_bar": 0.11735488186272525,
+      "M_fold": [
+        0.11735488186272525
+      ],
+      "method": "T2-recent H=12h tau_excl=3 scale=q95"
+    },
+    {
+      "M_bar": 0.10819732721714358,
+      "M_fold": [
+        0.10819732721714358
+      ],
+      "method": "T2-recent H=12h tau_excl=3 scale=floor"
+    },
+    {
+      "M_bar": 0.16531446985148984,
+      "M_fold": [
+        0.16531446985148984
+      ],
+      "method": "T2-recent H=12h tau_excl=5 scale=mad"
+    },
+    {
+      "M_bar": 0.11957564616168906,
+      "M_fold": [
+        0.11957564616168906
+      ],
+      "method": "T2-recent H=12h tau_excl=5 scale=q90"
+    },
+    {
+      "M_bar": 0.11616265114317674,
+      "M_fold": [
+        0.11616265114317674
+      ],
+      "method": "T2-recent H=12h tau_excl=5 scale=q95"
+    },
+    {
+      "M_bar": 0.1080080583798023,
+      "M_fold": [
+        0.1080080583798023
+      ],
+      "method": "T2-recent H=12h tau_excl=5 scale=floor"
+    },
+    {
+      "M_bar": 0.1154760259208628,
+      "M_fold": [
+        0.1154760259208628
+      ],
+      "method": "T2-recent H=12h tau_excl=none scale=mad"
+    },
+    {
+      "M_bar": 0.02380937941243711,
+      "M_fold": [
+        0.02380937941243711
+      ],
+      "method": "T2-recent H=12h tau_excl=none scale=q90"
+    },
+    {
+      "M_bar": 0.005086198696408042,
+      "M_fold": [
+        0.005086198696408042
+      ],
+      "method": "T2-recent H=12h tau_excl=none scale=q95"
+    },
+    {
+      "M_bar": 0.10340890274396815,
+      "M_fold": [
+        0.10340890274396815
+      ],
+      "method": "T2-recent H=12h tau_excl=none scale=floor"
+    },
+    {
+      "M_bar": 0.11982720337964678,
+      "M_fold": [
+        0.11982720337964678
+      ],
+      "method": "T2-recent H=48h tau_excl=3 scale=mad"
+    },
+    {
+      "M_bar": 0.12225876033041826,
+      "M_fold": [
+        0.12225876033041826
+      ],
+      "method": "T2-recent H=48h tau_excl=3 scale=q90"
+    },
+    {
+      "M_bar": 0.13054061526016297,
+      "M_fold": [
+        0.13054061526016297
+      ],
+      "method": "T2-recent H=48h tau_excl=3 scale=q95"
+    },
+    {
+      "M_bar": 0.10330986233332788,
+      "M_fold": [
+        0.10330986233332788
+      ],
+      "method": "T2-recent H=48h tau_excl=3 scale=floor"
+    },
+    {
+      "M_bar": 0.10640558189799111,
+      "M_fold": [
+        0.10640558189799111
+      ],
+      "method": "T2-recent H=48h tau_excl=5 scale=mad"
+    },
+    {
+      "M_bar": 0.12011380188088126,
+      "M_fold": [
+        0.12011380188088126
+      ],
+      "method": "T2-recent H=48h tau_excl=5 scale=q90"
+    },
+    {
+      "M_bar": 0.12885161132165,
+      "M_fold": [
+        0.12885161132165
+      ],
+      "method": "T2-recent H=48h tau_excl=5 scale=q95"
+    },
+    {
+      "M_bar": 0.1032931916746135,
+      "M_fold": [
+        0.1032931916746135
+      ],
+      "method": "T2-recent H=48h tau_excl=5 scale=floor"
+    },
+    {
+      "M_bar": 0.1164325465888538,
+      "M_fold": [
+        0.1164325465888538
+      ],
+      "method": "T2-recent H=48h tau_excl=none scale=mad"
+    },
+    {
+      "M_bar": 0.05203780432918038,
+      "M_fold": [
+        0.05203780432918038
+      ],
+      "method": "T2-recent H=48h tau_excl=none scale=q90"
+    },
+    {
+      "M_bar": 0.017269583210694415,
+      "M_fold": [
+        0.017269583210694415
+      ],
+      "method": "T2-recent H=48h tau_excl=none scale=q95"
+    },
+    {
+      "M_bar": 0.10327817916247957,
+      "M_fold": [
+        0.10327817916247957
+      ],
+      "method": "T2-recent H=48h tau_excl=none scale=floor"
+    },
+    {
+      "M_bar": 0.15309270584798673,
+      "M_fold": [
+        0.15309270584798673
+      ],
+      "method": "T3-hybrid H=0.25h tau_excl=3 scale=mad"
+    },
+    {
+      "M_bar": 0.14486192970210693,
+      "M_fold": [
+        0.14486192970210693
+      ],
+      "method": "T3-hybrid H=0.25h tau_excl=3 scale=q90"
+    },
+    {
+      "M_bar": 0.142644813159208,
+      "M_fold": [
+        0.142644813159208
+      ],
+      "method": "T3-hybrid H=0.25h tau_excl=3 scale=q95"
+    },
+    {
+      "M_bar": 0.13453314981186762,
+      "M_fold": [
+        0.13453314981186762
+      ],
+      "method": "T3-hybrid H=0.25h tau_excl=3 scale=floor"
+    },
+    {
+      "M_bar": 0.15283673336088552,
+      "M_fold": [
+        0.15283673336088552
+      ],
+      "method": "T3-hybrid H=0.25h tau_excl=5 scale=mad"
+    },
+    {
+      "M_bar": 0.144809017578532,
+      "M_fold": [
+        0.144809017578532
+      ],
+      "method": "T3-hybrid H=0.25h tau_excl=5 scale=q90"
+    },
+    {
+      "M_bar": 0.14258028122500782,
+      "M_fold": [
+        0.14258028122500782
+      ],
+      "method": "T3-hybrid H=0.25h tau_excl=5 scale=q95"
+    },
+    {
+      "M_bar": 0.13416459444833362,
+      "M_fold": [
+        0.13416459444833362
+      ],
+      "method": "T3-hybrid H=0.25h tau_excl=5 scale=floor"
+    },
+    {
+      "M_bar": 0.1392375946148167,
+      "M_fold": [
+        0.1392375946148167
+      ],
+      "method": "T3-hybrid H=0.25h tau_excl=none scale=mad"
+    },
+    {
+      "M_bar": 0.13217858948948943,
+      "M_fold": [
+        0.13217858948948943
+      ],
+      "method": "T3-hybrid H=0.25h tau_excl=none scale=q90"
+    },
+    {
+      "M_bar": 0.13130115914342402,
+      "M_fold": [
+        0.13130115914342402
+      ],
+      "method": "T3-hybrid H=0.25h tau_excl=none scale=q95"
+    },
+    {
+      "M_bar": 0.11929516366462882,
+      "M_fold": [
+        0.11929516366462882
+      ],
+      "method": "T3-hybrid H=0.25h tau_excl=none scale=floor"
+    },
+    {
+      "M_bar": 0.15374317771603557,
+      "M_fold": [
+        0.15374317771603557
+      ],
+      "method": "T3-hybrid H=1h tau_excl=3 scale=mad"
+    },
+    {
+      "M_bar": 0.14540993485785197,
+      "M_fold": [
+        0.14540993485785197
+      ],
+      "method": "T3-hybrid H=1h tau_excl=3 scale=q90"
+    },
+    {
+      "M_bar": 0.14188894115575115,
+      "M_fold": [
+        0.14188894115575115
+      ],
+      "method": "T3-hybrid H=1h tau_excl=3 scale=q95"
+    },
+    {
+      "M_bar": 0.1357320968799902,
+      "M_fold": [
+        0.1357320968799902
+      ],
+      "method": "T3-hybrid H=1h tau_excl=3 scale=floor"
+    },
+    {
+      "M_bar": 0.153509393300402,
+      "M_fold": [
+        0.153509393300402
+      ],
+      "method": "T3-hybrid H=1h tau_excl=5 scale=mad"
+    },
+    {
+      "M_bar": 0.14563881742538382,
+      "M_fold": [
+        0.14563881742538382
+      ],
+      "method": "T3-hybrid H=1h tau_excl=5 scale=q90"
+    },
+    {
+      "M_bar": 0.14311868148997636,
+      "M_fold": [
+        0.14311868148997636
+      ],
+      "method": "T3-hybrid H=1h tau_excl=5 scale=q95"
+    },
+    {
+      "M_bar": 0.13548628066322752,
+      "M_fold": [
+        0.13548628066322752
+      ],
+      "method": "T3-hybrid H=1h tau_excl=5 scale=floor"
+    },
+    {
+      "M_bar": 0.15242981849358778,
+      "M_fold": [
+        0.15242981849358778
+      ],
+      "method": "T3-hybrid H=1h tau_excl=none scale=mad"
+    },
+    {
+      "M_bar": 0.14469733713744884,
+      "M_fold": [
+        0.14469733713744884
+      ],
+      "method": "T3-hybrid H=1h tau_excl=none scale=q90"
+    },
+    {
+      "M_bar": 0.14191046861758425,
+      "M_fold": [
+        0.14191046861758425
+      ],
+      "method": "T3-hybrid H=1h tau_excl=none scale=q95"
+    },
+    {
+      "M_bar": 0.1337440074952936,
+      "M_fold": [
+        0.1337440074952936
+      ],
+      "method": "T3-hybrid H=1h tau_excl=none scale=floor"
+    },
+    {
+      "M_bar": 0.154899509227049,
+      "M_fold": [
+        0.154899509227049
+      ],
+      "method": "T3-hybrid H=4h tau_excl=3 scale=mad"
+    },
+    {
+      "M_bar": 0.14597223287916417,
+      "M_fold": [
+        0.14597223287916417
+      ],
+      "method": "T3-hybrid H=4h tau_excl=3 scale=q90"
+    },
+    {
+      "M_bar": 0.1425974808682815,
+      "M_fold": [
+        0.1425974808682815
+      ],
+      "method": "T3-hybrid H=4h tau_excl=3 scale=q95"
+    },
+    {
+      "M_bar": 0.1366358410807728,
+      "M_fold": [
+        0.1366358410807728
+      ],
+      "method": "T3-hybrid H=4h tau_excl=3 scale=floor"
+    },
+    {
+      "M_bar": 0.15483714622092717,
+      "M_fold": [
+        0.15483714622092717
+      ],
+      "method": "T3-hybrid H=4h tau_excl=5 scale=mad"
+    },
+    {
+      "M_bar": 0.14594669226959495,
+      "M_fold": [
+        0.14594669226959495
+      ],
+      "method": "T3-hybrid H=4h tau_excl=5 scale=q90"
+    },
+    {
+      "M_bar": 0.142558003950836,
+      "M_fold": [
+        0.142558003950836
+      ],
+      "method": "T3-hybrid H=4h tau_excl=5 scale=q95"
+    },
+    {
+      "M_bar": 0.13663388394593995,
+      "M_fold": [
+        0.13663388394593995
+      ],
+      "method": "T3-hybrid H=4h tau_excl=5 scale=floor"
+    },
+    {
+      "M_bar": 0.15362272133028979,
+      "M_fold": [
+        0.15362272133028979
+      ],
+      "method": "T3-hybrid H=4h tau_excl=none scale=mad"
+    },
+    {
+      "M_bar": 0.14536342235581484,
+      "M_fold": [
+        0.14536342235581484
+      ],
+      "method": "T3-hybrid H=4h tau_excl=none scale=q90"
+    },
+    {
+      "M_bar": 0.14189801248013986,
+      "M_fold": [
+        0.14189801248013986
+      ],
+      "method": "T3-hybrid H=4h tau_excl=none scale=q95"
+    },
+    {
+      "M_bar": 0.13679235454790253,
+      "M_fold": [
+        0.13679235454790253
+      ],
+      "method": "T3-hybrid H=4h tau_excl=none scale=floor"
+    },
+    {
+      "M_bar": 0.1556524510300922,
+      "M_fold": [
+        0.1556524510300922
+      ],
+      "method": "T3-hybrid H=12h tau_excl=3 scale=mad"
+    },
+    {
+      "M_bar": 0.14653220718088392,
+      "M_fold": [
+        0.14653220718088392
+      ],
+      "method": "T3-hybrid H=12h tau_excl=3 scale=q90"
+    },
+    {
+      "M_bar": 0.14208028552316598,
+      "M_fold": [
+        0.14208028552316598
+      ],
+      "method": "T3-hybrid H=12h tau_excl=3 scale=q95"
+    },
+    {
+      "M_bar": 0.13752335116178976,
+      "M_fold": [
+        0.13752335116178976
+      ],
+      "method": "T3-hybrid H=12h tau_excl=3 scale=floor"
+    },
+    {
+      "M_bar": 0.15551091461375416,
+      "M_fold": [
+        0.15551091461375416
+      ],
+      "method": "T3-hybrid H=12h tau_excl=5 scale=mad"
+    },
+    {
+      "M_bar": 0.14630720657277418,
+      "M_fold": [
+        0.14630720657277418
+      ],
+      "method": "T3-hybrid H=12h tau_excl=5 scale=q90"
+    },
+    {
+      "M_bar": 0.14193992970355002,
+      "M_fold": [
+        0.14193992970355002
+      ],
+      "method": "T3-hybrid H=12h tau_excl=5 scale=q95"
+    },
+    {
+      "M_bar": 0.13747131120052616,
+      "M_fold": [
+        0.13747131120052616
+      ],
+      "method": "T3-hybrid H=12h tau_excl=5 scale=floor"
+    },
+    {
+      "M_bar": 0.1546377847400931,
+      "M_fold": [
+        0.1546377847400931
+      ],
+      "method": "T3-hybrid H=12h tau_excl=none scale=mad"
+    },
+    {
+      "M_bar": 0.1459430403749405,
+      "M_fold": [
+        0.1459430403749405
+      ],
+      "method": "T3-hybrid H=12h tau_excl=none scale=q90"
+    },
+    {
+      "M_bar": 0.1420811102176283,
+      "M_fold": [
+        0.1420811102176283
+      ],
+      "method": "T3-hybrid H=12h tau_excl=none scale=q95"
+    },
+    {
+      "M_bar": 0.13809740781295798,
+      "M_fold": [
+        0.13809740781295798
+      ],
+      "method": "T3-hybrid H=12h tau_excl=none scale=floor"
+    },
+    {
+      "M_bar": 0.15853773347233613,
+      "M_fold": [
+        0.15853773347233613
+      ],
+      "method": "T3-hybrid H=48h tau_excl=3 scale=mad"
+    },
+    {
+      "M_bar": 0.1462641967302932,
+      "M_fold": [
+        0.1462641967302932
+      ],
+      "method": "T3-hybrid H=48h tau_excl=3 scale=q90"
+    },
+    {
+      "M_bar": 0.14522897707125532,
+      "M_fold": [
+        0.14522897707125532
+      ],
+      "method": "T3-hybrid H=48h tau_excl=3 scale=q95"
+    },
+    {
+      "M_bar": 0.14442247540475844,
+      "M_fold": [
+        0.14442247540475844
+      ],
+      "method": "T3-hybrid H=48h tau_excl=3 scale=floor"
+    },
+    {
+      "M_bar": 0.1583617870508593,
+      "M_fold": [
+        0.1583617870508593
+      ],
+      "method": "T3-hybrid H=48h tau_excl=5 scale=mad"
+    },
+    {
+      "M_bar": 0.14620159719703532,
+      "M_fold": [
+        0.14620159719703532
+      ],
+      "method": "T3-hybrid H=48h tau_excl=5 scale=q90"
+    },
+    {
+      "M_bar": 0.1452216290784229,
+      "M_fold": [
+        0.1452216290784229
+      ],
+      "method": "T3-hybrid H=48h tau_excl=5 scale=q95"
+    },
+    {
+      "M_bar": 0.1444155944027654,
+      "M_fold": [
+        0.1444155944027654
+      ],
+      "method": "T3-hybrid H=48h tau_excl=5 scale=floor"
+    },
+    {
+      "M_bar": 0.15735430169555978,
+      "M_fold": [
+        0.15735430169555978
+      ],
+      "method": "T3-hybrid H=48h tau_excl=none scale=mad"
+    },
+    {
+      "M_bar": 0.14537621150710445,
+      "M_fold": [
+        0.14537621150710445
+      ],
+      "method": "T3-hybrid H=48h tau_excl=none scale=q90"
+    },
+    {
+      "M_bar": 0.14468586294618932,
+      "M_fold": [
+        0.14468586294618932
+      ],
+      "method": "T3-hybrid H=48h tau_excl=none scale=q95"
+    },
+    {
+      "M_bar": 0.14277236418872824,
+      "M_fold": [
+        0.14277236418872824
+      ],
+      "method": "T3-hybrid H=48h tau_excl=none scale=floor"
+    },
+    {
+      "M_bar": 0.005458266304528533,
+      "M_fold": [
+        0.005458266304528533
+      ],
+      "method": "B0-clutter base=q90 P_time=30s tau_learn=3 L=4"
+    },
+    {
+      "M_bar": 0.0005713491711540455,
+      "M_fold": [
+        0.0005713491711540455
+      ],
+      "method": "B0-clutter base=q90 P_time=30s tau_learn=3 L=16"
+    },
+    {
+      "M_bar": 0.001574317304638799,
+      "M_fold": [
+        0.001574317304638799
+      ],
+      "method": "B0-clutter base=q90 P_time=30s tau_learn=3 L=64"
+    },
+    {
+      "M_bar": 0.006213877051939735,
+      "M_fold": [
+        0.006213877051939735
+      ],
+      "method": "B0-clutter base=q90 P_time=30s tau_learn=4.5 L=4"
+    },
+    {
+      "M_bar": 0.0006741764689766136,
+      "M_fold": [
+        0.0006741764689766136
+      ],
+      "method": "B0-clutter base=q90 P_time=30s tau_learn=4.5 L=16"
+    },
+    {
+      "M_bar": 0.09364661314626997,
+      "M_fold": [
+        0.09364661314626997
+      ],
+      "method": "B0-clutter base=q90 P_time=30s tau_learn=4.5 L=64"
+    },
+    {
+      "M_bar": 0.007025953413198011,
+      "M_fold": [
+        0.007025953413198011
+      ],
+      "method": "B0-clutter base=q90 P_time=30s tau_learn=6 L=4"
+    },
+    {
+      "M_bar": 0.0010193381232197645,
+      "M_fold": [
+        0.0010193381232197645
+      ],
+      "method": "B0-clutter base=q90 P_time=30s tau_learn=6 L=16"
+    },
+    {
+      "M_bar": 0.09397683516898304,
+      "M_fold": [
+        0.09397683516898304
+      ],
+      "method": "B0-clutter base=q90 P_time=30s tau_learn=6 L=64"
+    },
+    {
+      "M_bar": 0.10594154222711184,
+      "M_fold": [
+        0.10594154222711184
+      ],
+      "method": "B0-clutter base=q90 P_time=300s tau_learn=3 L=4"
+    },
+    {
+      "M_bar": 0.0045293251141193995,
+      "M_fold": [
+        0.0045293251141193995
+      ],
+      "method": "B0-clutter base=q90 P_time=300s tau_learn=3 L=16"
+    },
+    {
+      "M_bar": 0.003110520739611347,
+      "M_fold": [
+        0.003110520739611347
+      ],
+      "method": "B0-clutter base=q90 P_time=300s tau_learn=3 L=64"
+    },
+    {
+      "M_bar": 0.11075831478370324,
+      "M_fold": [
+        0.11075831478370324
+      ],
+      "method": "B0-clutter base=q90 P_time=300s tau_learn=4.5 L=4"
+    },
+    {
+      "M_bar": 0.00807635138892181,
+      "M_fold": [
+        0.00807635138892181
+      ],
+      "method": "B0-clutter base=q90 P_time=300s tau_learn=4.5 L=16"
+    },
+    {
+      "M_bar": 0.09397683516898304,
+      "M_fold": [
+        0.09397683516898304
+      ],
+      "method": "B0-clutter base=q90 P_time=300s tau_learn=4.5 L=64"
+    },
+    {
+      "M_bar": 0.11184450299501289,
+      "M_fold": [
+        0.11184450299501289
+      ],
+      "method": "B0-clutter base=q90 P_time=300s tau_learn=6 L=4"
+    },
+    {
+      "M_bar": 0.009484731589258706,
+      "M_fold": [
+        0.009484731589258706
+      ],
+      "method": "B0-clutter base=q90 P_time=300s tau_learn=6 L=16"
+    },
+    {
+      "M_bar": 0.09397683516898304,
+      "M_fold": [
+        0.09397683516898304
+      ],
+      "method": "B0-clutter base=q90 P_time=300s tau_learn=6 L=64"
+    },
+    {
+      "M_bar": 0.18706096798032648,
+      "M_fold": [
+        0.18706096798032648
+      ],
+      "method": "B0-clutter base=q90 P_time=1800s tau_learn=3 L=4"
+    },
+    {
+      "M_bar": 0.01390142599628014,
+      "M_fold": [
+        0.01390142599628014
+      ],
+      "method": "B0-clutter base=q90 P_time=1800s tau_learn=3 L=16"
+    },
+    {
+      "M_bar": 0.007141478490789314,
+      "M_fold": [
+        0.007141478490789314
+      ],
+      "method": "B0-clutter base=q90 P_time=1800s tau_learn=3 L=64"
+    },
+    {
+      "M_bar": 0.1889267188510369,
+      "M_fold": [
+        0.1889267188510369
+      ],
+      "method": "B0-clutter base=q90 P_time=1800s tau_learn=4.5 L=4"
+    },
+    {
+      "M_bar": 0.03358377782663367,
+      "M_fold": [
+        0.03358377782663367
+      ],
+      "method": "B0-clutter base=q90 P_time=1800s tau_learn=4.5 L=16"
+    },
+    {
+      "M_bar": 0.09397683516898304,
+      "M_fold": [
+        0.09397683516898304
+      ],
+      "method": "B0-clutter base=q90 P_time=1800s tau_learn=4.5 L=64"
+    },
+    {
+      "M_bar": 0.18903285018472987,
+      "M_fold": [
+        0.18903285018472987
+      ],
+      "method": "B0-clutter base=q90 P_time=1800s tau_learn=6 L=4"
+    },
+    {
+      "M_bar": 0.0419304730824155,
+      "M_fold": [
+        0.0419304730824155
+      ],
+      "method": "B0-clutter base=q90 P_time=1800s tau_learn=6 L=16"
+    },
+    {
+      "M_bar": 0.0053057842374810305,
+      "M_fold": [
+        0.0053057842374810305
+      ],
+      "method": "B0-clutter base=q90 P_time=1800s tau_learn=6 L=64"
+    },
+    {
+      "M_bar": 0.18981072689174375,
+      "M_fold": [
+        0.18981072689174375
+      ],
+      "method": "B0-clutter base=q90 P_time=7200s tau_learn=3 L=4"
+    },
+    {
+      "M_bar": 0.03745243617668321,
+      "M_fold": [
+        0.03745243617668321
+      ],
+      "method": "B0-clutter base=q90 P_time=7200s tau_learn=3 L=16"
+    },
+    {
+      "M_bar": 0.026741831114830618,
+      "M_fold": [
+        0.026741831114830618
+      ],
+      "method": "B0-clutter base=q90 P_time=7200s tau_learn=3 L=64"
+    },
+    {
+      "M_bar": 0.18981072689174375,
+      "M_fold": [
+        0.18981072689174375
+      ],
+      "method": "B0-clutter base=q90 P_time=7200s tau_learn=4.5 L=4"
+    },
+    {
+      "M_bar": 0.11580028568724406,
+      "M_fold": [
+        0.11580028568724406
+      ],
+      "method": "B0-clutter base=q90 P_time=7200s tau_learn=4.5 L=16"
+    },
+    {
+      "M_bar": 0.015889402002173144,
+      "M_fold": [
+        0.015889402002173144
+      ],
+      "method": "B0-clutter base=q90 P_time=7200s tau_learn=4.5 L=64"
+    },
+    {
+      "M_bar": 0.18981072689174375,
+      "M_fold": [
+        0.18981072689174375
+      ],
+      "method": "B0-clutter base=q90 P_time=7200s tau_learn=6 L=4"
+    },
+    {
+      "M_bar": 0.14542168314661444,
+      "M_fold": [
+        0.14542168314661444
+      ],
+      "method": "B0-clutter base=q90 P_time=7200s tau_learn=6 L=16"
+    },
+    {
+      "M_bar": 0.020800112428946898,
+      "M_fold": [
+        0.020800112428946898
+      ],
+      "method": "B0-clutter base=q90 P_time=7200s tau_learn=6 L=64"
+    },
+    {
+      "M_bar": 0.18981072689174375,
+      "M_fold": [
+        0.18981072689174375
+      ],
+      "method": "B0-clutter base=q90 P_time=43200s tau_learn=3 L=4"
+    },
+    {
+      "M_bar": 0.18981072689174375,
+      "M_fold": [
+        0.18981072689174375
+      ],
+      "method": "B0-clutter base=q90 P_time=43200s tau_learn=3 L=16"
+    },
+    {
+      "M_bar": 0.0299316184664918,
+      "M_fold": [
+        0.0299316184664918
+      ],
+      "method": "B0-clutter base=q90 P_time=43200s tau_learn=3 L=64"
+    },
+    {
+      "M_bar": 0.18981072689174375,
+      "M_fold": [
+        0.18981072689174375
+      ],
+      "method": "B0-clutter base=q90 P_time=43200s tau_learn=4.5 L=4"
+    },
+    {
+      "M_bar": 0.18981072689174375,
+      "M_fold": [
+        0.18981072689174375
+      ],
+      "method": "B0-clutter base=q90 P_time=43200s tau_learn=4.5 L=16"
+    },
+    {
+      "M_bar": 0.08959384882446139,
+      "M_fold": [
+        0.08959384882446139
+      ],
+      "method": "B0-clutter base=q90 P_time=43200s tau_learn=4.5 L=64"
+    },
+    {
+      "M_bar": 0.18981072689174375,
+      "M_fold": [
+        0.18981072689174375
+      ],
+      "method": "B0-clutter base=q90 P_time=43200s tau_learn=6 L=4"
+    },
+    {
+      "M_bar": 0.18981072689174375,
+      "M_fold": [
+        0.18981072689174375
+      ],
+      "method": "B0-clutter base=q90 P_time=43200s tau_learn=6 L=16"
+    },
+    {
+      "M_bar": 0.08959384882446139,
+      "M_fold": [
+        0.08959384882446139
+      ],
+      "method": "B0-clutter base=q90 P_time=43200s tau_learn=6 L=64"
+    }
+  ],
+  "eval_values_loaded": false,
+  "grid": {
+    "anchor_local_day": 18498,
+    "available_whole_days_A": 63,
+    "bins_per_tile": 1,
+    "channelized": true,
+    "frame_period_s": 20.0,
+    "frequency_tiles": 3,
+    "holidays": {
+      "count": 2,
+      "data_first_local_day": "2020-08-24",
+      "data_last_local_day": "2020-10-25",
+      "dates": [
+        "2020-09-07",
+        "2020-10-12"
+      ],
+      "outside_data_range": [],
+      "sha256_of_list": "f1c8e09df713e65d418a13835fd1b954a047299145d6f3a84aa38571ac02ba2e"
+    },
+    "n_bins": 3,
+    "time_zone": "America/Denver",
+    "value_cutoff_local_date": "2020-09-29"
+  },
+  "holidays_sha256": "a11c9a3ecdec1a1146903ca101d59202bd7bb0f2dfc5dc4b5076be1816cde868",
+  "inner_folds": [
+    {
+      "fit": [
+        0,
+        27
+      ],
+      "gap_day": 27,
+      "m": 1,
+      "validation": [
+        28,
+        35
+      ]
+    }
+  ],
+  "inner_folds_diagnostics": [
+    {
+      "events": {
+        "invalid_core": 0,
+        "invalid_day": 0,
+        "kept": 839,
+        "no_room": 0,
+        "overlap": 0,
+        "past_end": 1
+      },
+      "fit_days": [
+        0,
+        27
+      ],
+      "fold": 1,
+      "t1_fallback": {
+        "b0": 0,
+        "cells": 144,
+        "pooled": 0
+      },
+      "valid_validation_days": 7,
+      "validation_days": [
+        28,
+        35
+      ]
+    }
+  ],
+  "input_fingerprint": {
+    "all_rows": 272160,
+    "all_timestamps_sha256": "c44b68cb576fd97cac8b3d2e5fcfba47cbbde8d5741c13a25fa46c5e92b4ccdb",
+    "eval_start_utc_ms": 1601359200000,
+    "header": {
+      "freq_start_hz": 2412000000.0,
+      "freq_step_hz": 25000000.0,
+      "n_bins": 3,
+      "source_kind": "channelized",
+      "source_tz": "America/Denver",
+      "tz_offset_minutes": -420
+    },
+    "pre_eval_rows": 155520,
+    "pre_eval_sha256": "20771e8400471293ef9735901e1e98a307142c785a916632b167d2286592d201"
+  },
+  "input_sha256": "fcbb869908450391c21ccfd270cdf3e044e5858f82e6d06e7ad519b71e660caa",
+  "nref_train": [
+    2.344684330737218e-8,
+    2.6269275160108004e-8,
+    3.6299310559295424e-8
+  ],
+  "options": {
+    "alpha": 0.001,
+    "bootstrap_reps": 10000,
+    "holiday_days": 2,
+    "quant_step_db": 0.0432
+  },
+  "per_family_scale": [
+    {
+      "M_bar_inner": 0.10347453192685029,
+      "method": "B0-static scale=mad"
+    },
+    {
+      "M_bar_inner": 0.18981072689174375,
+      "method": "B0-static scale=q90"
+    },
+    {
+      "M_bar_inner": 0.13787480538334937,
+      "method": "B0-static scale=q95"
+    },
+    {
+      "M_bar_inner": 0.1632106399280715,
+      "method": "T1-diurnal scale=mad"
+    },
+    {
+      "M_bar_inner": 0.14689999997005243,
+      "method": "T1-diurnal scale=q90"
+    },
+    {
+      "M_bar_inner": 0.14753706650420526,
+      "method": "T1-diurnal scale=q95"
+    },
+    {
+      "M_bar_inner": 0.1630054779537904,
+      "method": "T1-diurnal scale=floor"
+    },
+    {
+      "M_bar_inner": 0.18534802512937767,
+      "method": "T2-recent H=4h tau_excl=3 scale=mad"
+    },
+    {
+      "M_bar_inner": 0.15462996179328184,
+      "method": "T2-recent H=4h tau_excl=3 scale=q90"
+    },
+    {
+      "M_bar_inner": 0.13054061526016297,
+      "method": "T2-recent H=48h tau_excl=3 scale=q95"
+    },
+    {
+      "M_bar_inner": 0.11327230652529087,
+      "method": "T2-recent H=1h tau_excl=3 scale=floor"
+    },
+    {
+      "M_bar_inner": 0.15853773347233613,
+      "method": "T3-hybrid H=48h tau_excl=3 scale=mad"
+    },
+    {
+      "M_bar_inner": 0.14653220718088392,
+      "method": "T3-hybrid H=12h tau_excl=3 scale=q90"
+    },
+    {
+      "M_bar_inner": 0.14522897707125532,
+      "method": "T3-hybrid H=48h tau_excl=3 scale=q95"
+    },
+    {
+      "M_bar_inner": 0.14442247540475844,
+      "method": "T3-hybrid H=48h tau_excl=3 scale=floor"
+    },
+    {
+      "M_bar_inner": 0.18981072689174375,
+      "method": "B0-clutter base=q90 P_time=7200s tau_learn=3 L=4"
+    }
+  ],
+  "prereg_sha256": "49dbe122f4d46d0c2aea242be066d9e40c72c6856834ca4ad56a954124ddb84c",
+  "protocol_version": "0.3-draft",
+  "record": "tuning",
+  "scope": [
+    "channelized visits from the NIST mds2-2553 adapter (draft 0.4 Section 4.1); see its sidecar for the value cutoff",
+    "injections are channel-wide, constant-envelope additions (Section 4.1 limitation)",
+    "not frozen; no freeze record, sha256 manifest or blinding (Section 0, P5)"
+  ],
+  "selections": {
+    "B0-clutter": "B0-clutter base=q90 P_time=7200s tau_learn=3 L=4",
+    "B0-static": "B0-static scale=q90",
+    "S_star": "B0-clutter base=q90 P_time=7200s tau_learn=3 L=4",
+    "T1-diurnal": "T1-diurnal scale=mad",
+    "T2-recent": "T2-recent H=4h tau_excl=3 scale=mad",
+    "T3-hybrid": "T3-hybrid H=48h tau_excl=3 scale=mad",
+    "T_star": "T2-recent H=4h tau_excl=3 scale=mad"
+  },
+  "snr_grid_check": [
+    {
+      "M_bar_b0_mad": 0.052891229747515436,
+      "M_bar_t1_mad": 0.08506864321767416,
+      "grid_db": [
+        -10.0,
+        -5.0,
+        0.0,
+        5.0,
+        10.0,
+        15.0,
+        20.0
+      ]
+    },
+    {
+      "M_bar_b0_mad": 0.10347453192685029,
+      "M_bar_t1_mad": 0.1632106399280715,
+      "grid_db": [
+        -5.0,
+        0.0,
+        5.0,
+        10.0,
+        15.0,
+        20.0,
+        25.0
+      ]
+    }
+  ],
+  "snr_grid_db": [
+    -5.0,
+    0.0,
+    5.0,
+    10.0,
+    15.0,
+    20.0,
+    25.0
+  ],
+  "stage": "tuning",
+  "timings": [
+    {
+      "seconds": 0.009471792,
+      "stage": "grid"
+    },
+    {
+      "seconds": 0.098160792,
+      "stage": "snr_grid_check"
+    },
+    {
+      "configs": 172,
+      "seconds": 16.911040334,
+      "stage": "tuning"
+    }
+  ],
+  "windows": {
+    "A": 63,
+    "eval_days": 27,
+    "eval_range": [
+      36,
+      63
+    ],
+    "gap_day": 35,
+    "gap_days": 1,
+    "train_days": 35,
+    "train_range": [
+      0,
+      35
+    ]
+  }
+}
