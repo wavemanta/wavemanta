@@ -5,7 +5,9 @@
 - Repository facts come from the GitHub API and README files on that date.
   Dataset facts come from public pages read by delegated page readers and not
   re-read by the author (marked "page claim"). **No project was built or run,
-  and no dataset was downloaded, for this document.**
+  and no dataset was downloaded, for the 2026-12-10 survey.**
+- Updated 2026-12-11 with the K1 check (FutureSDR and a tuned GNU Radio
+  flowgraph, measured).
 
 ## 1. Existing open-source projects
 
@@ -13,8 +15,8 @@ Each is compared only for the problem it actually solves.
 
 | Project | Problem it solves | Language, license | Maintenance on 2026-12-10 | Overlap with WaveManta | Measured here |
 |---|---|---|---|---|---|
-| [GNU Radio](https://github.com/gnuradio/gnuradio) | General DSP framework, live and recorded | C++/Python, GPL-3.0 | Active; release 3.10.12.0 (2025-02); 100+ contributors | STFT/PSD processing | Yes: untuned flowgraph, one workload |
-| [FutureSDR](https://github.com/FutureSDR/FutureSDR) | Asynchronous SDR runtime, heterogeneous back ends | Rust, Apache-2.0 | Active; release 0.10.0 (2026-10); 28 contributors, mostly one | **Closest overlap: a native Rust RF processing runtime** | **No** |
+| [GNU Radio](https://github.com/gnuradio/gnuradio) | General DSP framework, live and recorded | C++/Python, GPL-3.0 | Active; release 3.10.12.0 (2025-02); 100+ contributors | STFT/PSD processing | Yes: untuned and tuned flowgraph, one workload |
+| [FutureSDR](https://github.com/FutureSDR/FutureSDR) | Asynchronous SDR runtime, heterogeneous back ends | Rust, Apache-2.0 | Active; release 0.10.0 (2026-10); 28 contributors, mostly one | **Closest overlap: a native Rust RF processing runtime** | Yes (2026-12-11): one workload |
 | [RFUAV](https://github.com/kitoweeknd/RFUAV) | Drone detection and classification research on its own dataset | Python, Apache-2.0 | Last push 2026-10; no releases; 3 contributors, mostly one | Recorded-IQ analysis | Partly: a replica of its STFT step, not its pipeline |
 | [IQEngine](https://github.com/IQEngine/IQEngine) | Web tool to browse, analyse and share RF recordings | TypeScript/Python, MIT | Last push 2026-07; release 0.5.0 (2023-09); 26 contributors | Replay and analysis of recordings | No |
 | [VectorWarp](https://github.com/mickeyslaven/blah2-VectorWarp) | Real-time passive radar (2–8 channels, GPU, record and replay) | C++, MIT | Very active; release 0.1.49 (2026-12-09); 4 contributors | Only if passive radar is chosen. Its stationary-clutter map was a comparator in V0.3 | No (source read in part) |
@@ -36,7 +38,7 @@ Software architecture, installation effort, stability and extensibility were
 | Asset | Evidence | Limit |
 |---|---|---|
 | Native recorded-IQ pipeline (ingest, STFT/PSD, energy detection) | Matches a SciPy reference within the ADR-0005 gate (`docs/cycles/v0.2.md`) | float32 interleaved IQ only; two RFUAV clips and synthetic fixtures |
-| Throughput and memory | About 1.4× faster than an untuned GNU Radio 3.10 flowgraph on one core (against about seven); about 2.7× faster and 1/44 of the memory of an RFUAV STFT replica | One workload, one machine; GNU Radio not tuned; FutureSDR not measured |
+| Throughput and memory | About 1.4× faster than an untuned GNU Radio 3.10 flowgraph on one core (against about seven); about 2.7× faster and 1/44 of the memory of an RFUAV STFT replica. **Slower than a tuned GNU Radio flowgraph and than FutureSDR** (`docs/benchmarks/results/2026-12-11-v0.4-futuresdr-and-tuned-gnuradio-stft.md`) | One workload, one machine |
 | Benchmark contract and reproducible reports | `docs/benchmarks/` | Used by this project only |
 | Evaluation toolkit: injection into recorded power series, fixed false-alarm-rate metric, day-block bootstrap, tune / freeze / evaluate stages | `docs/v0.3/`, 141 tests, one real run | One input adapter (NIST `mds2-2553`); freeze scope limits in `docs/v0.3/harness.md`, Section 11 |
 | Permissive license (Apache-2.0) with a license boundary | ADR-0003 | A property, not a shown advantage: FutureSDR, RFUAV, IQEngine and VectorWarp are also permissive |
@@ -46,8 +48,9 @@ Software architecture, installation effort, stability and extensibility were
 - Drone detection accuracy, drone-versus-other discrimination, urban false
   alarms.
 - Live input, multi-stream operation, long-run stability, end-to-end latency.
-- Any advantage over FutureSDR, a tuned GNU Radio flowgraph, IQEngine or
-  VectorWarp.
+- Any speed, CPU-time or memory advantage over a tuned FutureSDR flowgraph on
+  the V0.1 workload (measured, none found). Any advantage over IQEngine or
+  VectorWarp (not measured).
 - Ease of installation or use, extensibility, maintainability.
 - A temporal baseline being better than a static one (H1 unresolved).
 - Anything about aircraft that do not transmit (H2).
@@ -78,7 +81,7 @@ measurements. "Value" states who could use the result; no user was asked.
 
 | ID | Candidate | First small check | Cost | Data constraint | Value if it holds | Main doubt |
 |---|---|---|---|---|---|---|
-| K1 | Fast, small, verified batch processing of large recorded-IQ datasets | Same V0.1 workload in FutureSDR and a tuned GNU Radio flowgraph | 1 cycle | None (existing clips) | Researchers preprocessing large RF datasets | The advantage may vanish against a tuned or Rust-native engine |
+| K1 (speed claim not supported, 2026-12-11) | Fast, small, verified batch processing of large recorded-IQ datasets | Done: same V0.1 workload in FutureSDR and a tuned GNU Radio flowgraph | 1 cycle | None (existing clips) | Researchers preprocessing large RF datasets | The advantage may vanish against a tuned or Rust-native engine |
 | K2 | Reproducible evaluation of RF detectors on recordings (fixed false-alarm rate, injection, freeze) | Survey existing RF evaluation tools; apply the toolkit to one labelled IQ set without new harness code, or record what is missing | 1 cycle to judge | Needs labelled data with background | Honest comparison of detectors | No demand shown; existing tools not yet surveyed |
 | K3 | Background false alarms and drift of drone-emission detection on public data | Check DRFF-R2 terms, size and background duration | 1 cycle for the check | DRFF-R2 (CC BY 4.0) or RFUAV plus separate background | Measured limits of emission detection | Belongs to approach A, which cannot see non-transmitting aircraft |
 
@@ -97,6 +100,12 @@ K1's check first. It uses existing data, needs no new harness, and tests the
 only advantage already measured against the closest competitor not yet
 measured. A negative result is useful: it would remove performance from the
 list of differentiators.
+
+**Result (2026-12-11): negative.** A tuned GNU Radio flowgraph and FutureSDR
+are both faster than WaveManta on this workload; FutureSDR with merged
+post-processing (which reuses WaveManta's dB approximation) also uses less CPU
+time and memory. Details: `docs/benchmarks/results/2026-12-11-v0.4-futuresdr-and-tuned-gnuradio-stft.md`. What to do with K2,
+K3 or the engine itself is not decided here.
 
 ## 6. Sources
 

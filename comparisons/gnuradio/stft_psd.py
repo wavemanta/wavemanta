@@ -8,6 +8,12 @@ density scaling 1/(fs*sum(w^2)), two-sided, fftshifted, 10*log10.
 50 % overlap is built from two non-overlapping paths: even frames from the
 input, odd frames from the input delayed by hop samples, interleaved per frame.
 
+Tuning options (all off by default, so the default run is the V0.2 flowgraph):
+  --max-noutput N   scheduler max_noutput_items
+  --buf N           minimum output buffer, in items, for every block
+  --fuse-db         fold the density scale into the nlog10 offset (one block less)
+  --fft-threads N   FFTW threads per FFT block
+
 Usage:
   python comparisons/gnuradio/stft_psd.py --input x.iq --fs 100e6 [--out psd.f32] [--runs 5]
 Prints one JSON line per run with wall time; --out writes the PSD for the
@@ -29,7 +35,7 @@ def periodic_hann(n):
 
 
 class StftPsd(gr.top_block):
-    def __init__(self, path, fs, nfft, hop, out):
+    def __init__(self, path, fs, nfft, hop, out, tune):
         gr.top_block.__init__(self, "wavemanta-stft-psd")
         assert hop * 2 == nfft, "this flowgraph implements exactly 50 % overlap"
         n_samples = os.path.getsize(path) // 8
@@ -47,7 +53,7 @@ class StftPsd(gr.top_block):
             chain += [
                 blocks.head(gr.sizeof_gr_complex, count * nfft),
                 blocks.stream_to_vector(gr.sizeof_gr_complex, nfft),
-                fft.fft_vcc(nfft, True, win, True),  # forward, window, shift
+                fft.fft_vcc(nfft, True, win, True, tune.fft_threads),  # forward, window, shift
             ]
             return chain
 
@@ -59,13 +65,20 @@ class StftPsd(gr.top_block):
         self.connect(even[-1], (inter, 0))
         self.connect(odd[-1], (inter, 1))
         mag = blocks.complex_to_mag_squared(nfft)
-        scl = blocks.multiply_const_vff([scale] * nfft)
-        db = blocks.nlog10_ff(10, nfft, 0)
-        self.connect(inter, mag, scl, db)
-        if out:
-            self.connect(db, blocks.file_sink(gr.sizeof_float * nfft, out, False))
+        if tune.fuse_db:
+            # 10*log10(s*|X|^2) = 10*log10(|X|^2) + 10*log10(s). 입력이 0 인 bin 의 바닥값만 달라진다.
+            db = blocks.nlog10_ff(10, nfft, 10.0 * math.log10(scale))
+            tail = [mag, db]
         else:
-            self.connect(db, blocks.null_sink(gr.sizeof_float * nfft))
+            scl = blocks.multiply_const_vff([scale] * nfft)
+            db = blocks.nlog10_ff(10, nfft, 0)
+            tail = [mag, scl, db]
+        self.connect(inter, *tail)
+        sink = blocks.file_sink(gr.sizeof_float * nfft, out, False) if out else blocks.null_sink(gr.sizeof_float * nfft)
+        self.connect(db, sink)
+        if tune.buf:
+            for blk in [src, *even, *odd, inter, *tail]:
+                blk.set_min_output_buffer(tune.buf)
 
 
 def main():
@@ -75,13 +88,17 @@ def main():
     p.add_argument("--nfft", type=int, default=1024)
     p.add_argument("--out")
     p.add_argument("--runs", type=int, default=1)
+    p.add_argument("--max-noutput", type=int, default=0)
+    p.add_argument("--buf", type=int, default=0)
+    p.add_argument("--fuse-db", action="store_true")
+    p.add_argument("--fft-threads", type=int, default=1)
     a = p.parse_args()
     hop = a.nfft // 2
     n_samples = os.path.getsize(a.input) // 8
     for r in range(a.runs):
-        tb = StftPsd(a.input, a.fs, a.nfft, hop, a.out if r == 0 else None)
+        tb = StftPsd(a.input, a.fs, a.nfft, hop, a.out if r == 0 else None, a)
         t0 = time.perf_counter()
-        tb.run()
+        tb.run(a.max_noutput) if a.max_noutput else tb.run()
         wall = time.perf_counter() - t0
         # 짝수·홀수 경로가 서로 다른 프레임 수를 가지면 interleave 가 짧은 쪽에서 멈춘다 → 마지막 프레임 하나가 빠질 수 있다.
         print(json.dumps({

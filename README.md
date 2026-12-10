@@ -11,7 +11,8 @@ High-performance urban RF sensing research engine.
 > are **not verified**.
 > Same STFT workload: about 1.4× faster than an untuned GNU Radio 3.10 flowgraph
 > (1 core vs. ~7; GNU Radio uses less memory), and about 2.7× faster with about
-> 1/44 of the memory than a replica of RFUAV's STFT processing.
+> 1/44 of the memory than a replica of RFUAV's STFT processing. It is **not**
+> faster than a tuned GNU Radio flowgraph or than FutureSDR on this workload.
 > V0.3: the RF Delta gate was run once, under a pre-registration frozen before
 > the evaluation data were read, on NIST `mds2-2553` (one suburban residential
 > site, 2.4 GHz, 63 days). Outcome **INCONCLUSIVE**: a temporal baseline was

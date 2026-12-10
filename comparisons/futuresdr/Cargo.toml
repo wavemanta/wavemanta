@@ -1,0 +1,21 @@
+# FutureSDR 비교 전용. 루트 워크스페이스와 분리한다(툴체인과 의존성이 다르다).
+# FutureSDR 0.10.0 이 #![feature] 를 써서 `RUSTC_BOOTSTRAP=1 cargo build --release` 로 빌드해야 한다.
+[package]
+name = "futuresdr-stft"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[workspace]
+
+[dependencies]
+# 기본 기능의 ctrl_port(HTTP 제어 서버)는 이 작업에 필요 없어 끈다.
+futuresdr = { version = "=0.10.0", default-features = false }
+anyhow = "1"
+# tuned 판이 WaveManta 와 같은 dB 근사식을 쓰기 위한 의존성.
+wavemanta-core = { path = "../../crates/core" }
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
