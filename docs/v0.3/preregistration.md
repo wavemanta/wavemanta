@@ -1,18 +1,18 @@
 # V0.3 RF Delta gate: H1 pre-registration
 
-> **Status: DRAFT, NOT FROZEN.** Do not load any evaluation-window values
-> until this protocol is frozen (Section 0). Every value marked
-> **DATA-FILL** is filled after the dataset is confirmed, before the freeze.
-> Anything marked **unverified** has not been checked.
+> **Status: FROZEN on 2026-12-10** (amendment log, `Frozen` entry). Changes
+> after this point follow Section 0, item 5. Values once marked **DATA-FILL**
+> were filled before the freeze. Anything marked **unverified** has not been
+> checked.
 
 | Field | Value |
 |---|---|
-| Protocol version | 0.4-draft, 2026-12-10 |
+| Protocol version | 0.4, frozen 2026-12-10 |
 | Hypothesis | `ASSUMPTIONS.md` H1 |
-| Decision record | `docs/adr/0006-rf-delta-gate-protocol.md` (Status: Proposed) |
-| Frozen | No. Freeze record: none |
-| Dataset | NIST `mds2-2553`, raw `time series`, site 00, 2.4 GHz (chosen by the project owner, 2026-12-09). sha256 verified 2026-12-09. Power values have been read only for local dates before 2020-09-29 (pre-freeze inspection log below); from 2020-09-29 on, only timestamps and frequencies |
-| Author | Agent draft (Claude Code), from a task delegated by the coordinating V0.3 session. Not approved by the project owner |
+| Decision record | `docs/adr/0006-rf-delta-gate-protocol.md` (Status: Accepted, 2026-12-10) |
+| Frozen | Yes, 2026-12-10. Freeze record: `docs/v0.3/records/freeze.json` |
+| Dataset | NIST `mds2-2553`, raw `time series`, site 00, 2.4 GHz (chosen by the project owner, 2026-12-09). sha256 verified 2026-12-09. Before the freeze, power values were read only for local dates before 2020-09-29 (pre-freeze inspection log below); from 2020-09-29 on, only timestamps and frequencies |
+| Author | Agent draft (Claude Code), from a task delegated by the coordinating V0.3 session. Accepted by the project owner on 2026-12-10 through ADR-0006 |
 
 ## 0. Pre-registration principles
 
@@ -999,6 +999,7 @@ no code copied.
 | 2026-12-10 | 0.4-draft | Section 0, item 7: the holiday list and the grid header are tied to the tuning record; the `Frozen` entry names the tuning-time commit | Independent review of the stage split: a holiday list with the same number of other dates was not refused. Made before any tuning on the real data | No | Agent (Claude Code, coordinating session); not approved |
 | 2026-12-10 | 0.4-draft | DATA-FILL from the tuning stage: `N_ref`, schedules, SNR-grid check (grid shifted up by 5 dB), selected configurations, `T*`, `S*` | Tuning stage run once on the training and gap windows at commit `22322db`. The SNR shift is the rule of Section 6.3. No other change was made after these results were seen | No | Agent (Claude Code, coordinating session); not approved |
 | 2026-12-10 | 0.4-draft | Tuning record replaced by a second run of the tuning stage | The harness labelled its records `0.3-draft`; the label was corrected to `0.4` (commit `cd8116f`) and tuning re-run. Scores, selections, `N_ref` and schedules are identical to the first run; only the label, the hash of this file and the timings differ | No | Agent (Claude Code, coordinating session); not approved |
+| 2026-12-10 | 0.4 | **Frozen.** The project owner accepted ADR-0006 as written (P1, P3, P4 and P6–P8 not applied). Tuning-time commit: `cd8116f`; since then this file changed only by the tuning-record hashes, log entries and the status header. The freeze record `docs/v0.3/records/freeze.json` holds the hash of the commit that contains this entry and the sha256 of this file, of the tuning record, of the schedule file and of the holiday list (this file cannot contain its own hash) | Freeze procedure, Section 0, step 2.5 | No | Project owner (acceptance); agent (Claude Code, coordinating session) wrote the entry |
 
 ## Pre-freeze inspection log
 

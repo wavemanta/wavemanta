@@ -1,8 +1,9 @@
 # ADR-0006: Pre-registered protocol for the RF Delta gate (V0.3, H1)
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-05 (updated 2026-12-10: protocol draft 0.4 with all data-dependent fields filled)
-- Decided by: **not decided.** Awaiting the project owner's approval.
+- Decided by: the project owner, 2026-12-10. Accepted as written; the open
+  change proposals (P1, P3, P4, P6–P8) are not applied.
 - Drafted by: an agent (Claude Code session on branch
   `claude/v03-preregistration-8459ac`), on a task delegated by the
   coordinating V0.3 session. The protocol skeleton came from that task brief,
@@ -36,9 +37,9 @@
   owner chose NIST `mds2-2553` (2.4 GHz, site 00), whose three separate
   channels need the rules of protocol Section 4.1.
 
-## Decision (proposed)
+## Decision
 
-Adopt `docs/v0.3/preregistration.md` (draft 0.4) as the protocol for H1,
+Adopt `docs/v0.3/preregistration.md` (version 0.4, frozen 2026-12-10) as the protocol for H1,
 frozen before any evaluation-window value is loaded. If this ADR and the
 protocol differ, the protocol text applies. Main elements:
 
@@ -117,7 +118,9 @@ there: an INCONCLUSIVE outcome ends as "dropped (unresolved)".
 | Data-dependent values: windows, `Δt_tile` = 20 s, holidays, `q`, SNR grid −5…25 dB after one pre-registered shift, `T*` = T2-recent, `S*` = B0-clutter (tie with B0-static) | Computed by the protocol's rules from timestamps and from training-window values, 2026-12-09 and 2026-12-10 | Filled |
 | Dataset: `mds2-2553` raw time series, site 00, 2.4 GHz | Agent recommendation (including the "valid span" reading); chosen by the project owner, 2026-12-09 | Decided |
 | Rules for channelized data (protocol Section 4.1) | Agent | Proposal |
-| Acceptance of this ADR and freeze | Project owner | Pending |
+| Acceptance of this ADR and freeze | Project owner | Accepted 2026-12-10; frozen the same day |
+
+Items marked "Proposal" were accepted together with this ADR on 2026-12-10.
 
 ## Alternatives considered
 
