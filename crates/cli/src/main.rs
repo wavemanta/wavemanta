@@ -885,10 +885,22 @@ fn delta_freeze(a: DeltaFreezeArgs) -> Res<()> {
         Some(p) => Some(std::fs::read(p)?),
         None => None,
     };
+    // 튜닝 때와 다른 휴일 파일로는 동결하지 않는다(평가 단계는 날짜 목록도 따로 대조한다)
+    let tuning_bytes = std::fs::read(&a.tuning)?;
+    let tuning: serde_json::Value = serde_json::from_slice(&tuning_bytes)?;
+    let recorded = tuning.get("holidays_sha256").and_then(|v| v.as_str());
+    let given = hol
+        .as_deref()
+        .map(wavemanta_core::delta::sha256::sha256_hex);
+    if recorded != given.as_deref() {
+        return Err(
+            "REJECT: the holiday file differs from the one hashed in the tuning record".into(),
+        );
+    }
     let rec = freeze_record(
         &FreezeInputs {
             prereg: &std::fs::read(&a.prereg)?,
-            tuning: &std::fs::read(&a.tuning)?,
+            tuning: &tuning_bytes,
             schedules: &std::fs::read(&a.schedules)?,
             holidays: hol.as_deref(),
         },

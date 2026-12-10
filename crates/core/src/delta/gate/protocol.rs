@@ -1208,7 +1208,17 @@ pub fn input_fingerprint(series: &PsdSeries, eval_start_ms: i64) -> Value {
     for &t in &series.timestamps_ms {
         ts.extend_from_slice(&t.to_le_bytes());
     }
+    // 값 말고도 격자를 정하는 머리글 항목을 묶는다. 변환 상한처럼 두 단계에서 달라야 하는 출처 항목은 넣지 않는다.
+    let header = json!({
+        "n_bins": nb,
+        "freq_start_hz": series.freq_start_hz,
+        "freq_step_hz": series.freq_step_hz,
+        "tz_offset_minutes": series.tz_offset_minutes,
+        "source_kind": series.source.get("kind"),
+        "source_tz": series.source.get("tz"),
+    });
     json!({
+        "header": header,
         "eval_start_utc_ms": eval_start_ms,
         "pre_eval_rows": rows,
         "pre_eval_sha256": sha256_hex(&buf),
@@ -1396,12 +1406,23 @@ pub fn evaluate(
     {
         return Err("REJECT: evaluation options differ from the tuning record".into());
     }
+    // 휴일 목록은 날 유형(T1 칸, §3 유효성, 부트스트랩 층)을 정한다. 개수만이 아니라 목록이 튜닝 때와 같아야 한다.
+    let holiday_hash = |v: &Value| {
+        v.get("holidays")
+            .and_then(|h| h.get("sha256_of_list"))
+            .cloned()
+    };
+    let rec_holidays = record.get("grid").and_then(holiday_hash);
+    if rec_holidays.is_none() || rec_holidays != holiday_hash(&p.grid_info) {
+        return Err("REJECT: holiday list differs from the tuning record".into());
+    }
     // 평가 입력의 평가 구간 이전 부분과 프레임 격자가 튜닝 입력과 같아야 한다
     let fp = input_fingerprint(series, eval_start_ms(&p));
     let rec_fp = record
         .get("input_fingerprint")
         .ok_or("REJECT: tuning record has no input fingerprint")?;
     for key in [
+        "header",
         "eval_start_utc_ms",
         "pre_eval_rows",
         "pre_eval_sha256",

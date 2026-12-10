@@ -323,6 +323,16 @@ fn input_fingerprint_binds_rows_before_the_evaluation_only() {
     let mut c = s.clone();
     c.db[36 * per_day * c.n_bins] += 0.5;
     assert_eq!(protocol::input_fingerprint(&c, eval_start), base);
+    // 격자를 정하는 머리글 항목이 다르면 달라지고, 변환 상한 같은 그 밖의 출처 항목은 영향이 없다
+    let mut e = s.clone();
+    e.freq_step_hz *= 2.0;
+    assert_ne!(
+        protocol::input_fingerprint(&e, eval_start)["header"],
+        base["header"]
+    );
+    let mut f = s.clone();
+    f.source["value_cutoff_local_date"] = serde_json::json!("2020-09-29");
+    assert_eq!(protocol::input_fingerprint(&f, eval_start), base);
     // 프레임 격자(행 시각)가 다르면 달라진다
     let mut d = s.clone();
     d.timestamps_ms.pop();
@@ -330,6 +340,29 @@ fn input_fingerprint_binds_rows_before_the_evaluation_only() {
     let fd = protocol::input_fingerprint(&d, eval_start);
     assert_ne!(fd["all_timestamps_sha256"], base["all_timestamps_sha256"]);
     assert_eq!(fd["pre_eval_sha256"], base["pre_eval_sha256"]);
+}
+
+#[test]
+fn evaluation_refuses_a_holiday_list_that_differs_from_the_tuning_record() {
+    let s = noisy_series(64, 8);
+    let mut opts = gate_opts(200);
+    opts.holidays = vec![BASE_MS / MS_PER_DAY + 2];
+    // 튜닝 기록 흉내: 옵션(휴일 수 포함)은 같고 휴일 목록의 해시만 다르다
+    let rec = serde_json::json!({
+        "stage": "tuning",
+        "eval_values_loaded": false,
+        "options": {
+            "alpha": opts.alpha,
+            "bootstrap_reps": opts.reps,
+            "quant_step_db": opts.quant_step_db,
+            "holiday_days": 1,
+        },
+        "grid": {"holidays": {"sha256_of_list": "0000"}},
+    });
+    let err = protocol::evaluate(&s, &opts, &rec, &serde_json::json!({}))
+        .err()
+        .expect("a different holiday list must be rejected");
+    assert!(err.contains("holiday list differs"), "{err}");
 }
 
 #[test]

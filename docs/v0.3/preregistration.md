@@ -52,14 +52,17 @@
      the schedule files and a tuning record: window dates, `N_ref`, the
      SNR-grid check, every inner-fold score, the selected configurations,
      `T*`, `S*`, the sha256 of this file as it was at tuning time and of the
-     input series, and an **input fingerprint** (sha256 over the timestamps
-     and values of all rows before the evaluation window, and sha256 over all
-     row timestamps).
+     input series, and an **input fingerprint** (the header fields that
+     define the grid, sha256 over the timestamps and values of all rows before
+     the evaluation window, and sha256 over all row timestamps). After tuning
+     this file changes only by DATA-FILL values and log entries; the `Frozen`
+     entry names the tuning-time commit so that the difference can be checked.
    - The freeze record (step 2.5) lists the sha256 of this file, of the tuning
      record and of the schedule files, and the commit hash.
    - An **evaluation stage** refuses to run without a freeze record whose
      hashes match the files it is given, or when the input fingerprint
-     recomputed from its own input differs from the tuning record. The series
+     recomputed from its own input, or the holiday list, differs from the
+     tuning record. The series
      with evaluation values is therefore never hashed, or made, before the
      freeze. It takes the selections from the tuning record and does not tune.
 
@@ -993,6 +996,7 @@ no code copied.
 | 2026-12-09 | 0.4-draft | Section 0, item 7: the evaluation input is tied to the tuning input by an input fingerprint; schedules are separate files hashed in the freeze record | A hash of the whole input cannot be recorded at the freeze, because the file with evaluation values must not exist yet. Found while checking the stage split; no result motivated it | No | Agent (Claude Code, coordinating session); not approved |
 | 2026-12-09 | 0.4-draft | Section 7.2: open details of S4, S6, S8 and S9 are fixed by reference to the harness document | These metrics were not implemented yet; they were written before any tuning on the real data and tested on synthetic input only | No | Agent (Claude Code, coordinating session); not approved |
 | 2026-12-10 | 0.4-draft | DATA-FILL: `q` from the number format of the stored samples | Format of 20,000 training-window rows (digits, not levels) | No | Agent (Claude Code, coordinating session); not approved |
+| 2026-12-10 | 0.4-draft | Section 0, item 7: the holiday list and the grid header are tied to the tuning record; the `Frozen` entry names the tuning-time commit | Independent review of the stage split: a holiday list with the same number of other dates was not refused. Made before any tuning on the real data | No | Agent (Claude Code, coordinating session); not approved |
 
 ## Pre-freeze inspection log
 
