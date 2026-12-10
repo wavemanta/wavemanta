@@ -41,6 +41,7 @@ uv run --with numpy --with scipy python reference/psd_reference.py \
 | [docs/adr/](docs/adr/) | Architecture decisions |
 | [docs/benchmarks/CONTRACT.md](docs/benchmarks/CONTRACT.md) | How performance is measured |
 | [docs/v0.3/](docs/v0.3/) | RF Delta gate: frozen pre-registration, harness, run records |
+| [docs/v0.4/landscape.md](docs/v0.4/landscape.md) | Existing projects, assets, data terms, differentiation candidates |
 | [docs/responsible-use.md](docs/responsible-use.md) | Intended use and limits |
 | [docs/cycle-report-template.md](docs/cycle-report-template.md) | Weekly cycle report format |
 

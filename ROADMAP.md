@@ -14,4 +14,8 @@ complete until a cycle report says so with measurements.
 Status 2026-12-10: V0.1–V0.3 are closed (`docs/cycles/`). V0.3 ended
 INCONCLUSIVE; H1 is dropped as unresolved and is not a basis for V0.4.
 
+V0.4 (ADR-0007, accepted 2026-12-10): collect the comparison and data
+evidence in `docs/v0.4/landscape.md`, then decide in a new ADR. Proposed first
+check (not yet decided): the V0.1 workload against FutureSDR and a tuned GNU Radio flowgraph.
+
 Drone-related data is used from V0.1, not deferred to the end.

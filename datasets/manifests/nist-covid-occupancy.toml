@@ -9,7 +9,7 @@ source = "https://data.nist.gov/od/id/mds2-2553"
 metadata_api = "https://data.nist.gov/rmm/records/mds2-2553"
 pdr_version = "1.0.0"
 pdr_record_modified = "2022-04-20"
-license = "NIST open license (https://www.nist.gov/open/license)"   # 전문은 아직 읽지 않았다
+license = "NIST open license (https://www.nist.gov/open/license)"   # 2026-12-10 위임 조회로 확인: NIST 출처 표기, 변경 시 변경 사실·날짜 표시, 무보증(AS IS). 파생 결과는 별도 언급 없음
 
 [[files]]
 path = "histograms/<site>.csv.gz"

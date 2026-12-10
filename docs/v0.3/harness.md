@@ -736,3 +736,49 @@ Section 4.1 says an event's power is added to **each visit** that starts inside 
 - The evaluation-stage report drops the "not frozen" scope line and the Section 0 entries of `not_implemented`; `delta-evaluate` adds a scope line once the freeze record has been verified. One-shot reports keep them.
 - Command-line check on a synthetic NIST-format stream (63 days, three channels, 12 s sweeps; generator kept outside the repo): convert with cutoff 2020-09-29, `delta-tune`, `delta-freeze`, convert again with a later cutoff, `delta-evaluate`. The run completes. Refused as intended: tuning on the file that holds evaluation values; tuning without `--holidays`; one-shot `delta-gate` on this input; evaluation on a file converted from a different stream (`pre_eval_sha256`); evaluation with a changed prereg file. The outcome on this synthetic input says nothing about the NIST data.
 - The serde_json `float_roundtrip` feature is on in the workspace. Without it, a regenerated schedule can differ from its parsed copy by one ULP and the evaluation-stage check fails for no real reason.
+
+## 11. What the freeze record covers, run counts, and reproduction
+
+Added 2026-12-10 after the external V0.3 review. The frozen protocol is
+unchanged.
+
+### 11.1 What `delta-evaluate` checks
+
+| Item | Checked by the program |
+|---|---|
+| Pre-registration, tuning record, schedule file, holiday list unchanged | Yes (sha256 in the freeze record) |
+| Input equal to the tuning input outside the evaluation values | Yes (input fingerprint) |
+| Regenerated schedules and `N_ref` equal to the recorded ones | Yes |
+| Evaluation code unchanged since the freeze | **No** |
+| Running binary built from the frozen commit | **No** |
+
+The freeze record stores a commit hash, but nothing compares it with the code
+that runs. Which code produced a result rests on the written record (the run
+used commit `cbd275d`; `git diff 01af9ad cbd275d` shows what changed after the
+freeze commit). Binding the binary to the commit is in the backlog.
+
+### 11.2 One confirmatory evaluation, any number of reproductions
+
+The program does not stop a second `delta-evaluate` with the same files.
+"Run once" in the protocol is a research rule about choosing results: the first
+run after the freeze is the confirmatory one and is the one recorded in
+`docs/v0.3/records/evaluation.json`. Later runs are reproductions. They are
+allowed, and they cannot replace that record or change the decision.
+
+### 11.3 Artefacts needed to reproduce the 2026-12-10 result
+
+| Artefact | Where |
+|---|---|
+| Source | git commit `cbd275d` (includes `Cargo.lock`) |
+| Toolchain | rustc 1.91.1, release profile |
+| Raw data | NIST `mds2-2553`, `time series/00.tar.gz`, 7.8 GB; URL and sha256 in `datasets/manifests/nist-covid-occupancy.toml` (not committed) |
+| Converted series | Made by `delta-adapt-nist`; sha256 in the results document (not committed) |
+| Protocol, tuning record, freeze record, evaluation report | `docs/v0.3/preregistration.md`, `docs/v0.3/records/` |
+| Schedule file | `docs/v0.3/records/schedules.json` (sha256 as in the freeze record) |
+| Holiday list | `docs/v0.3/calendar/us-federal-holidays-2020.txt` |
+| Commands | Results document, section "Reproduce" |
+
+**Unverified:** reproduction by another person or on another machine, and
+whether converting the raw file again gives a byte-identical series. Checks
+compare floating-point values exactly, so a different machine type may be
+rejected.
