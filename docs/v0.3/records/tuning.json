@@ -1363,8 +1363,8 @@
       "method": "B0-clutter base=q90 P_time=7200s tau_learn=3 L=4"
     }
   ],
-  "prereg_sha256": "49dbe122f4d46d0c2aea242be066d9e40c72c6856834ca4ad56a954124ddb84c",
-  "protocol_version": "0.3-draft",
+  "prereg_sha256": "f6d4a721502b378f6cc55364429d48dd0af4b0fc71f5c4778d004b7352847a6b",
+  "protocol_version": "0.4",
   "record": "tuning",
   "scope": [
     "channelized visits from the NIST mds2-2553 adapter (draft 0.4 Section 4.1); see its sidecar for the value cutoff",
@@ -1420,16 +1420,16 @@
   "stage": "tuning",
   "timings": [
     {
-      "seconds": 0.009471792,
+      "seconds": 0.012434583,
       "stage": "grid"
     },
     {
-      "seconds": 0.098160792,
+      "seconds": 0.099209334,
       "stage": "snr_grid_check"
     },
     {
       "configs": 172,
-      "seconds": 16.911040334,
+      "seconds": 14.736932166999999,
       "stage": "tuning"
     }
   ],
