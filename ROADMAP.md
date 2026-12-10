@@ -11,4 +11,7 @@ complete until a cycle report says so with measurements.
 | V0.4 | **Decision: primary sensing approach** | New ADR based on V0.2–V0.3 results, ground-truth availability (D4) and competitive position vs. VectorWarp (H5) |
 | later | Multi-stream scaling, GPU backends, urban environment model, stability, API/UI, V1.0 | Each gated by its own measured need |
 
+Status 2026-12-10: V0.1–V0.3 are closed (`docs/cycles/`). V0.3 ended
+INCONCLUSIVE; H1 is dropped as unresolved and is not a basis for V0.4.
+
 Drone-related data is used from V0.1, not deferred to the end.

@@ -2,7 +2,7 @@
 
 High-performance urban RF sensing research engine.
 
-> **Status: V0.1–V0.2 done, V0.3 (RF Delta gate) in progress.**
+> **Status: V0.1–V0.3 done. Next: V0.4, the decision on the primary sensing approach.**
 > Ingest → STFT/PSD → energy detection matches a SciPy reference on synthetic
 > IQ and on two RFUAV clips. **Recorded-data real-time throughput verified**:
 > one thread processes 100 MS/s recordings at about 1.14–1.25× real time with
@@ -12,9 +12,11 @@ High-performance urban RF sensing research engine.
 > Same STFT workload: about 1.4× faster than an untuned GNU Radio 3.10 flowgraph
 > (1 core vs. ~7; GNU Radio uses less memory), and about 2.7× faster with about
 > 1/44 of the memory than a replica of RFUAV's STFT processing.
-> V0.3 so far: an evaluation harness (checked on synthetic data), a survey of
-> long-term datasets and a draft pre-registration; the harness does not yet
-> implement the draft, and no real long-term data has been evaluated.
+> V0.3: the RF Delta gate was run once, under a pre-registration frozen before
+> the evaluation data were read, on NIST `mds2-2553` (one suburban residential
+> site, 2.4 GHz, 63 days). Outcome **INCONCLUSIVE**: a temporal baseline was
+> neither shown to beat a static one nor shown not to. The hypothesis is
+> dropped as unresolved and is not a basis for the next decision.
 > **Drone detection accuracy, drone-vs-other discrimination and urban
 > false-positive rate are not verified**; detection results so far measure
 > energy detection and its robustness to added noise only.
@@ -38,7 +40,7 @@ uv run --with numpy --with scipy python reference/psd_reference.py \
 | [ASSUMPTIONS.md](ASSUMPTIONS.md) | Open hypotheses and kill criteria |
 | [docs/adr/](docs/adr/) | Architecture decisions |
 | [docs/benchmarks/CONTRACT.md](docs/benchmarks/CONTRACT.md) | How performance is measured |
-| [docs/v0.3/](docs/v0.3/) | RF Delta gate: pre-registration (draft) and harness |
+| [docs/v0.3/](docs/v0.3/) | RF Delta gate: frozen pre-registration, harness, run records |
 | [docs/responsible-use.md](docs/responsible-use.md) | Intended use and limits |
 | [docs/cycle-report-template.md](docs/cycle-report-template.md) | Weekly cycle report format |
 
