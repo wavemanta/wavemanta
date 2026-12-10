@@ -9,6 +9,7 @@ use super::quant::lower_quantile_sorted;
 use crate::delta::rng::Rng;
 
 /// §6.2: 한 시드 일정의 난수 스트림 이름(고정).
+// 이 이름은 일정 난수의 씨앗에 들어간다. 바꾸면 모든 일정이 바뀌므로 문서 버전이 올라가도 그대로 둔다.
 const STREAM_NAME: &str = "gate-schedule-v0.3-draft";
 /// §6.2: fc 재추첨 최대 횟수.
 pub const MAX_FC_TRIES: usize = 100;

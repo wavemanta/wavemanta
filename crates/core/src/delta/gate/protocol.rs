@@ -1,4 +1,4 @@
-//! 사전등록 draft 0.3 전체 흐름: §3 분할 → §6.3 SNR 격자 점검 → §5.5 내부 폴드 튜닝과 선택 →
+//! 사전등록 0.4 전체 흐름: §3 분할 → §6.3 SNR 격자 점검 → §5.5 내부 폴드 튜닝과 선택 →
 //! §6 평가 주입·채점 → §7.1 M → §8.1 부트스트랩 → §8.2 판정. 보고서는 JSON 으로 낸다.
 //!
 //! 이 구현은 합성 데이터 검증용이다: 동결(§0)·매니페스트·시드 파일 해시·블라인드(P5)는 다루지 않는다.
@@ -20,7 +20,8 @@ use super::secondary;
 use super::window::{self, Allocation, InnerFold};
 use crate::delta::series::PsdSeries;
 
-pub const PROTOCOL_VERSION: &str = "0.3-draft";
+/// 보고서와 기록에 찍는 사전등록 문서 버전. 일정 난수 흐름 이름(`schedule::STREAM_NAME`)과는 별개다.
+pub const PROTOCOL_VERSION: &str = "0.4";
 /// §7.1: 고정 타일 오경보율.
 pub const ALPHA: f64 = 1e-3;
 /// §8.2: 최소 효과 크기(재현율 5 %p).
